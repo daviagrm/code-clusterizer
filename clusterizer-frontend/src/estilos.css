@@ -1,0 +1,626 @@
+:root {
+  --fundo: #f6f7f7;
+  --superficie: #ffffff;
+  --texto: #1d2526;
+  --secundario: #5b6869;
+  --borda: #dde3e3;
+  --destaque: #2f6f73;
+  --destaque-claro: #e3efef;
+  --laranja: #e07a2f;
+  --aviso-fundo: #fff4e5;
+  --aviso-borda: #f0c27b;
+  --erro: #b42318;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--texto);
+  background: var(--fundo);
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: var(--destaque);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin: 0.2rem 0 0.4rem;
+}
+h2 {
+  font-size: 1.1rem;
+  margin: 0 0 0.6rem;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--destaque);
+  background: var(--destaque);
+  color: #fff;
+  border-radius: 6px;
+  padding: 0.4rem 0.9rem;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------- estrutura ---------- */
+
+.topo {
+  background: var(--superficie);
+  border-bottom: 1px solid var(--borda);
+  padding: 0.8rem 1.5rem;
+}
+.marca {
+  font-weight: 650;
+  color: var(--texto);
+}
+
+.conteudo {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+.trilha {
+  font-size: 0.9rem;
+  color: var(--secundario);
+}
+
+.meta,
+.secundario,
+.dica {
+  color: var(--secundario);
+}
+.dica {
+  font-size: 0.9rem;
+  margin: 0 0 0.5rem;
+}
+
+.enunciado {
+  max-width: 75ch;
+}
+
+.vazio {
+  color: var(--secundario);
+}
+.erro {
+  color: var(--erro);
+}
+.aviso {
+  background: var(--aviso-fundo);
+  border: 1px solid var(--aviso-borda);
+  border-radius: 6px;
+  padding: 0.5rem 0.8rem;
+}
+
+.painel {
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 1rem;
+  margin: 1rem 0;
+  min-width: 0;
+}
+
+.cabecalho-secao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+/* ---------- tabelas ---------- */
+
+.tabela {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.tabela th,
+.tabela td {
+  text-align: left;
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--borda);
+}
+.tabela th {
+  font-size: 0.85rem;
+  color: var(--secundario);
+  font-weight: 600;
+}
+.tabela tr:last-child td {
+  border-bottom: none;
+}
+.tabela .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.tabela .caixa {
+  width: 2.5rem;
+}
+
+/* ---------- agrupamento ---------- */
+
+/* bolhas: cada grupo é uma bolha, cada código um ponto */
+
+.bolhas {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background-color: #fafbfb;
+  background-image: radial-gradient(circle, #e4e9e9 1px, transparent 1.2px);
+  background-size: 18px 18px;
+  transition: height 0.3s ease;
+}
+
+.bolha {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.bolha.arrastando {
+  cursor: grabbing;
+}
+
+.bolha-circulo {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f2f8f8, var(--destaque-claro) 70%);
+  border: 2px solid #9cc3c4;
+  box-shadow: 0 1px 3px rgb(29 37 38 / 0.08);
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+  animation: surgir 0.55s cubic-bezier(0.3, 1.45, 0.6, 1) backwards;
+}
+.bolha.nao-atende .bolha-circulo {
+  background: radial-gradient(circle at 35% 30%, #fff7f6, #fdecea 70%);
+  border-color: #eeb4ae;
+}
+.bolha:hover .bolha-circulo,
+.bolha:focus-visible .bolha-circulo {
+  transform: scale(1.05);
+  box-shadow: 0 4px 14px rgb(29 37 38 / 0.14);
+}
+.bolha:focus-visible .bolha-circulo {
+  outline: 2px solid var(--destaque);
+  outline-offset: 3px;
+}
+.bolha.ativa .bolha-circulo {
+  border: 3px solid var(--laranja);
+  box-shadow: 0 0 0 6px rgb(224 122 47 / 0.15);
+}
+.bolha.arrastando .bolha-circulo {
+  transform: scale(1.08);
+  box-shadow: 0 10px 24px rgb(29 37 38 / 0.2);
+}
+
+.ponto {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--destaque);
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease;
+  animation: surgir 0.35s ease-out backwards;
+}
+.ponto.nao {
+  background: var(--erro);
+}
+.ponto:hover {
+  transform: scale(1.5);
+}
+.ponto.ativo {
+  background: var(--laranja);
+  transform: scale(1.45);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--laranja);
+}
+
+.bolha-legenda {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  line-height: 1.2;
+  pointer-events: none;
+}
+.bolha-nome {
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.bolha.ativa .bolha-nome {
+  color: #b5571a;
+}
+.bolha-qtd {
+  font-size: 0.75rem;
+  color: var(--secundario);
+  font-variant-numeric: tabular-nums;
+}
+
+.bolhas-dica {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(29 37 38 / 0.15);
+  padding: 0.55rem 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+}
+.bolhas-dica p {
+  margin: 0.2rem 0 0;
+  flex-basis: 100%;
+  color: var(--secundario);
+}
+.dica-codigo {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.82rem;
+}
+.dica-qtd {
+  color: var(--secundario);
+  font-variant-numeric: tabular-nums;
+}
+
+.bolhas-legenda {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.1rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--secundario);
+}
+.bolhas-legenda li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.amostra {
+  display: inline-block;
+  border-radius: 50%;
+}
+.bolha-amostra {
+  width: 14px;
+  height: 14px;
+  background: var(--destaque-claro);
+  border: 2px solid #9cc3c4;
+}
+.bolha-amostra.nao-atende {
+  background: #fdecea;
+  border-color: #eeb4ae;
+}
+.ponto-amostra {
+  width: 9px;
+  height: 9px;
+  background: var(--destaque);
+}
+.ponto-amostra.nao {
+  background: var(--erro);
+}
+.ponto-amostra.ativo {
+  background: var(--laranja);
+}
+
+@keyframes surgir {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bolha-circulo,
+  .ponto {
+    animation: none;
+  }
+  .bolhas {
+    transition: none;
+  }
+}
+
+.fichas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.6rem 0 0.8rem;
+}
+.ficha {
+  background: var(--destaque-claro);
+  color: var(--destaque);
+  border: 1px solid transparent;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.85rem;
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+.ficha.ativa {
+  background: var(--destaque);
+  color: #fff;
+}
+
+.codigo {
+  margin: 0;
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 520px;
+  font-size: 0.85rem;
+}
+.codigo code {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+
+.bruto summary {
+  cursor: pointer;
+  color: var(--secundario);
+}
+.bruto pre {
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 0.8rem;
+  overflow: auto;
+  max-height: 400px;
+  font-size: 0.8rem;
+}
+
+/* ---------- comparação ---------- */
+
+.indicadores {
+  display: flex;
+  gap: 1rem;
+  margin: 1rem 0 0.5rem;
+}
+.indicador {
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 0.8rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+}
+.indicador .valor {
+  font-size: 1.8rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.indicador .rotulo {
+  color: var(--secundario);
+  font-size: 0.85rem;
+}
+
+/* ---------- formulários e importação ---------- */
+
+.topo-pagina {
+  margin-top: 0;
+}
+.cabecalho-secao .meta {
+  margin: 0;
+}
+
+.botao-secundario {
+  display: inline-block;
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--destaque);
+  background: var(--superficie);
+  color: var(--destaque);
+  border-radius: 6px;
+  padding: 0.4rem 0.9rem;
+}
+button.link {
+  border: none;
+  background: none;
+  color: var(--destaque);
+  padding: 0;
+  text-decoration: underline;
+}
+
+.importacao fieldset {
+  border: none;
+  border-top: 1px solid var(--borda);
+  margin: 0 0 0.8rem;
+  padding: 0.8rem 0 0;
+  min-width: 0;
+}
+.importacao legend {
+  font-weight: 600;
+  padding: 0 0.4rem 0 0;
+}
+.importacao code {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.85em;
+  background: var(--destaque-claro);
+  padding: 0 0.25em;
+  border-radius: 3px;
+}
+
+.botoes-arquivo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.8rem;
+  margin: 0.8rem 0;
+}
+/* Campo (components/Campos.tsx): rótulo, controle e mensagem de erro empilhados. */
+.campo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.campo > label {
+  font-size: 0.9rem;
+  color: var(--secundario);
+}
+.campo-erro {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.importacao label.botao-secundario {
+  display: inline-block;
+  color: var(--destaque);
+}
+.importacao input:not([type='file']),
+.importacao textarea {
+  font: inherit;
+  color: var(--texto);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  background: var(--superficie);
+}
+.importacao input:focus,
+.importacao textarea:focus {
+  outline: 2px solid var(--destaque-claro);
+  border-color: var(--destaque);
+}
+.importacao [aria-invalid='true'] {
+  border-color: var(--erro);
+}
+.importacao [aria-invalid='true']:focus {
+  outline-color: #fdecea;
+  border-color: var(--erro);
+}
+
+/* Caixa de seleção do Radix (um <button role="checkbox">): desfaz o estilo de botão. */
+.caixa-selecao {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1.5px solid var(--secundario);
+  border-radius: 4px;
+  background: var(--superficie);
+  color: #fff;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.caixa-selecao:hover {
+  border-color: var(--destaque);
+}
+.caixa-selecao[data-state='checked'] {
+  background: var(--destaque);
+  border-color: var(--destaque);
+}
+.caixa-selecao:focus-visible {
+  outline: 2px solid var(--destaque);
+  outline-offset: 2px;
+}
+.caixa-selecao:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.caixa-selecao-marca {
+  display: flex;
+}
+.campo-largo {
+  margin-bottom: 0.8rem;
+}
+/* Tamanho fixo: mesma largura do campo de título, altura pelas linhas (rows). */
+.campo-largo textarea {
+  width: 100%;
+  resize: none;
+}
+
+.tabela.compacta {
+  margin: 0.4rem 0 0.8rem;
+}
+.tabela.compacta th,
+.tabela.compacta td {
+  padding: 0.35rem 0.7rem;
+}
+
+.acoes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.selo {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem;
+  vertical-align: middle;
+}
+.selo.sim {
+  background: var(--destaque-claro);
+  color: var(--destaque);
+}
+.selo.nao {
+  background: #fdecea;
+  color: var(--erro);
+}
+
+.importacao .area-colar {
+  margin-top: 0.8rem;
+}
+.area-colar textarea {
+  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+  font-size: 0.85rem;
+  white-space: pre;
+  overflow-x: auto;
+  resize: vertical;
+  tab-size: 12;
+}
+
+.descricao-ia {
+  border-left: 3px solid var(--destaque);
+  background: var(--destaque-claro);
+  border-radius: 0 6px 6px 0;
+  padding: 0.5rem 0.8rem;
+  margin: 0.8rem 0;
+  font-size: 0.92rem;
+}
+.descricao-ia p {
+  margin: 0;
+}
+.descricao-ia .titulo-descricao {
+  font-weight: 600;
+  margin-bottom: 0.3rem;
+}

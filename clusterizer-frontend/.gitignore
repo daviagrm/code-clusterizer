@@ -1,0 +1,7 @@
+node_modules/
+dist/
+
+# Configuração local e segredos (o modelo é o .env.example)
+.env
+.env.*
+!.env.example
