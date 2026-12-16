@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,6 +14,8 @@ class Settings(BaseSettings):
 
     sessao_dias: int = 14
     cookie_seguro: bool = False
+
+    frontend_dir: Path | None = None
 
 
 settings = Settings()

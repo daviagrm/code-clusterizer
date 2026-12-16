@@ -49,6 +49,51 @@ de arquivos, publicação) estão nos READMEs de cada pasta:
 - [clusterizer-backend/README.md](clusterizer-backend/README.md)
 - [clusterizer-frontend/README.md](clusterizer-frontend/README.md)
 
+## Deploy no Railway
+
+Sobe tudo como um serviço só: o [`Dockerfile`](Dockerfile) da raiz compila o site e
+o FastAPI serve as páginas e a API no mesmo domínio. Precisa ser o mesmo domínio:
+em dois domínios `*.up.railway.app` o navegador não envia o cookie de login.
+
+1. Faça commit e push do repositório no GitHub.
+2. No Railway: **New Project → Deploy from GitHub repo** e escolha este repositório.
+   O [`railway.json`](railway.json) já diz para usar o Dockerfile e checar `/api/saude`.
+3. No mesmo projeto: **+ New → Database → PostgreSQL**.
+4. No serviço da aplicação, em **Variables**:
+
+   | Variável | Valor |
+   |---|---|
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (referência ao banco, pela rede interna) |
+   | `COOKIE_SEGURO` | `true` |
+   | `API_KEY` | uma chave nova e longa: `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+
+5. Em **Settings → Networking → Generate Domain**, gere o endereço público.
+6. Crie o primeiro admin pelo terminal do Railway (com a [CLI](https://docs.railway.com/guides/cli)):
+
+   ```bash
+   railway link          # escolha o projeto e o serviço da aplicação
+   railway ssh
+   python -m app.criar_admin
+   ```
+
+7. No n8n, troque a URL para `https://<seu-domínio>/api` e use a `API_KEY` nova.
+
+Mantenha **1 réplica**: o limite de tentativas de login fica na memória do processo.
+
+### Levar os dados locais (opcional)
+
+No Postgres do Railway, aba **Variables**, copie a `DATABASE_PUBLIC_URL` e rode, com
+o Postgres local ligado:
+
+```bash
+docker exec -e DESTINO="<DATABASE_PUBLIC_URL>" agrupamentos-api-postgres-1 sh -c \
+  'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-acl |
+   pg_restore --clean --if-exists --no-owner --no-acl -d "$DESTINO"'
+```
+
+Isso substitui o que houver no banco do Railway pelos dados locais. Os exercícios
+continuam privados ou públicos como estão aqui.
+
 ## Segredos
 
 Senhas e chaves ficam só nos arquivos `.env`, que não vão para o git. Os

@@ -1,8 +1,9 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from sqlalchemy import Integer, inspect, text
 
 from .config import settings
@@ -70,3 +71,16 @@ app.include_router(agrupamentos.router)
 @app.get("/api/saude", tags=["sistema"])
 def saude():
     return {"status": "ok"}
+
+
+if settings.frontend_dir and settings.frontend_dir.is_dir():
+    FRONTEND = settings.frontend_dir.resolve()
+
+    @app.get("/{caminho:path}", include_in_schema=False)
+    def frontend(caminho: str):
+        if caminho == "api" or caminho.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        arquivo = (FRONTEND / caminho).resolve()
+        if caminho and arquivo.is_file() and arquivo.is_relative_to(FRONTEND):
+            return FileResponse(arquivo)
+        return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})

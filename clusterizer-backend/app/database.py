@@ -7,7 +7,15 @@ from sqlalchemy.pool import StaticPool
 from .config import settings
 
 
+def _com_driver(url: str) -> str:
+    esquema, resto = url.split("://", 1)
+    if esquema in ("postgres", "postgresql"):
+        return f"postgresql+psycopg://{resto}"
+    return url
+
+
 def _criar_engine(url: str):
+    url = _com_driver(url)
     if url.startswith("sqlite"):
         opcoes = {"connect_args": {"check_same_thread": False}}
         if ":memory:" in url:
