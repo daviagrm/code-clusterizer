@@ -1,23 +1,24 @@
-import { Checkbox, Label } from 'radix-ui'
+import { Label } from 'radix-ui'
 import { type ComponentProps, type ReactNode, useId } from 'react'
+import { cx } from './ui'
 
-/*
- * Componentes de formulário: rótulo do Radix (Label) + controle nativo + mensagem de
- * erro. Repassam todas as props ao controle, inclusive `ref`, então funcionam direto
- * com o `register` do React Hook Form:
- *
- *   <CampoTexto rotulo="Título" erro={errors.titulo?.message} {...register('titulo')} />
- */
 
 interface PropsCampo {
   rotulo: ReactNode
-  /** Mensagem de erro do campo; também marca o controle como inválido. */
   erro?: string
-  /** Classe do contêiner (o rótulo + controle + erro). */
   className?: string
+  classeControle?: string
 }
 
-/** Liga rótulo, controle e mensagem de erro pelos ids, para leitores de tela. */
+const estiloControle = (erro: string | undefined, extra: string | undefined) =>
+  cx(
+    'rounded-md border bg-superficie px-[0.6rem] py-[0.4rem] text-texto focus:outline-2',
+    erro
+      ? 'border-erro focus:outline-nao-fundo'
+      : 'border-borda focus:border-destaque focus:outline-destaque-claro',
+    extra,
+  )
+
 function useIdsCampo(idInformado: string | undefined, erro: string | undefined) {
   const gerado = useId()
   const id = idInformado ?? gerado
@@ -39,13 +40,15 @@ function Moldura({
   erro,
   className,
   children,
-}: PropsCampo & { id: string; idErro: string; children: ReactNode }) {
+}: Omit<PropsCampo, 'classeControle'> & { id: string; idErro: string; children: ReactNode }) {
   return (
-    <div className={['campo', className].filter(Boolean).join(' ')}>
-      <Label.Root htmlFor={id}>{rotulo}</Label.Root>
+    <div className={cx('flex min-w-0 flex-col gap-1', className)}>
+      <Label.Root htmlFor={id} className="text-[0.9rem] text-secundario">
+        {rotulo}
+      </Label.Root>
       {children}
       {erro && (
-        <p id={idErro} className="erro campo-erro" role="alert">
+        <p id={idErro} className="m-0 text-[0.85rem] text-erro" role="alert">
           {erro}
         </p>
       )}
@@ -57,13 +60,14 @@ export function CampoTexto({
   rotulo,
   erro,
   className,
+  classeControle: extra,
   id: idInformado,
   ...props
 }: PropsCampo & Omit<ComponentProps<'input'>, 'className'>) {
   const { id, idErro, aria } = useIdsCampo(idInformado, erro)
   return (
     <Moldura id={id} idErro={idErro} rotulo={rotulo} erro={erro} className={className}>
-      <input id={id} {...aria} {...props} />
+      <input id={id} className={estiloControle(erro, extra)} {...aria} {...props} />
     </Moldura>
   )
 }
@@ -72,33 +76,14 @@ export function CampoAreaTexto({
   rotulo,
   erro,
   className,
+  classeControle: extra,
   id: idInformado,
   ...props
 }: PropsCampo & Omit<ComponentProps<'textarea'>, 'className'>) {
   const { id, idErro, aria } = useIdsCampo(idInformado, erro)
   return (
     <Moldura id={id} idErro={idErro} rotulo={rotulo} erro={erro} className={className}>
-      <textarea id={id} {...aria} {...props} />
+      <textarea id={id} className={estiloControle(erro, extra)} {...aria} {...props} />
     </Moldura>
-  )
-}
-
-/** Caixa de seleção do Radix. Use `checked` + `onCheckedChange` (não `onChange`). */
-export function CaixaSelecao({ className, ...props }: ComponentProps<typeof Checkbox.Root>) {
-  return (
-    <Checkbox.Root className={['caixa-selecao', className].filter(Boolean).join(' ')} {...props}>
-      <Checkbox.Indicator className="caixa-selecao-marca">
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
-          <path
-            d="M2.5 6.2 5 8.6 9.6 3.6"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </Checkbox.Indicator>
-    </Checkbox.Root>
   )
 }

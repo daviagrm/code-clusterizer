@@ -14,7 +14,6 @@ def _criar_engine(url: str):
             opcoes["poolclass"] = StaticPool
         engine = create_engine(url, **opcoes)
 
-        # O SQLite só respeita chaves estrangeiras (e ON DELETE CASCADE) com isso ligado.
         @event.listens_for(engine, "connect")
         def _ligar_fk(conexao, _):
             conexao.execute("PRAGMA foreign_keys=ON")

@@ -3,10 +3,10 @@ __pycache__/
 .venv/
 .pytest_cache/
 
-# Configuração local e segredos (o modelo é o .env.example)
 .env
 .env.*
 !.env.example
 
-# Banco SQLite local
 *.db
+
+backups/

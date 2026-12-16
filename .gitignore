@@ -1,11 +1,7 @@
-# Regras gerais do monorepo. Cada projeto tem também o seu próprio .gitignore.
-
-# Configuração local e segredos (os modelos são os .env.example)
 .env
 .env.*
 !.env.example
 
-# Dependências, builds e caches
 node_modules/
 dist/
 .venv/
@@ -14,16 +10,13 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Bancos locais
 *.db
 *.sqlite3
 
-# Editores e sistema
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Ferramentas de agentes do VS Code
 .github/modernize/

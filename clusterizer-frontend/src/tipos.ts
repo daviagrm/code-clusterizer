@@ -1,15 +1,11 @@
-/*
- * Tipos das respostas e corpos da API. Espelham os schemas do Pydantic em
- * agrupamentos-api/app/schemas.py: ao mudar um lado, atualize o outro.
- * Datas chegam como texto ISO 8601.
- */
 
-// ---------- Exercícios ----------
+
 
 export interface Exercicio {
-  id: number
+  id: string
   titulo: string
   enunciado: string | null
+  publico: boolean
   criado_em: string
   n_submissoes: number
   n_agrupamentos: number
@@ -20,15 +16,14 @@ export interface ExercicioCriar {
   enunciado: string | null
 }
 
-// ---------- Submissões ----------
 
 export interface SubmissaoResumo {
-  id: number
+  id: string
   identificador: string
 }
 
 export interface Submissao extends SubmissaoResumo {
-  exercicio_id: number
+  exercicio_id: string
   codigo: string
   metadados: Record<string, unknown> | null
 }
@@ -44,13 +39,11 @@ export interface ImportacaoSaida {
   atualizadas: number
 }
 
-// ---------- Agrupamentos ----------
 
 export interface GrupoEntrada {
   nome: string
   descricao: string | null
   atende_ao_enunciado: boolean | null
-  /** Identificadores das submissões. */
   submissoes: string[]
 }
 
@@ -61,7 +54,7 @@ export interface DescricaoEntrada {
 }
 
 export interface AgrupamentoCriar {
-  exercicio_id: number
+  exercicio_id: string
   modelo: string
   observacao: string | null
   resposta_llm: unknown
@@ -70,7 +63,7 @@ export interface AgrupamentoCriar {
 }
 
 export interface Grupo {
-  id: number
+  id: string
   nome: string
   descricao: string | null
   atende_ao_enunciado: boolean | null
@@ -78,15 +71,15 @@ export interface Grupo {
 }
 
 export interface Descricao {
-  submissao_id: number
+  submissao_id: string
   identificador: string
   descricao: string
   atende_ao_enunciado: boolean | null
 }
 
 export interface AgrupamentoResumo {
-  id: number
-  exercicio_id: number
+  id: string
+  exercicio_id: string
   modelo: string
   observacao: string | null
   criado_em: string
@@ -96,36 +89,41 @@ export interface AgrupamentoResumo {
 }
 
 export interface Agrupamento {
-  id: number
-  exercicio_id: number
+  id: string
+  exercicio_id: string
   exercicio_titulo: string
+  exercicio_enunciado: string | null
   modelo: string
   observacao: string | null
   criado_em: string
   resposta_llm: unknown
   grupos: Grupo[]
   descricoes: Descricao[]
-  /** Submissões do exercício que não aparecem em nenhum grupo. */
   nao_agrupadas: SubmissaoResumo[]
-  /** Submissões que aparecem em mais de um grupo. */
   duplicadas: SubmissaoResumo[]
 }
 
-// ---------- Comparação ----------
 
-export interface LadoComparacao {
-  id: number
-  modelo: string
+
+export interface Usuario {
+  id: string
+  email: string
+  nome: string
+  admin: boolean
+  ativo: boolean
   criado_em: string
-  grupos: { id: number; nome: string }[]
 }
 
-export interface Comparacao {
-  a: LadoComparacao
-  b: LadoComparacao
-  /** matriz[i][j] = nº de submissões no grupo i de A e no grupo j de B. */
-  matriz: number[][]
-  /** Adjusted Rand Index (1 = idênticos, ~0 = acaso); null se não der para calcular. */
-  ari: number | null
-  n_comparadas: number
+export interface UsuarioCriar {
+  email: string
+  nome: string
+  senha: string
+  admin: boolean
+}
+
+export interface UsuarioAlterar {
+  nome?: string
+  admin?: boolean
+  ativo?: boolean
+  senha?: string
 }

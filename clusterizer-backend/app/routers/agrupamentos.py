@@ -1,11 +1,12 @@
 import json
 from collections import Counter
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from ..deps import Db, Escrita
+from ..deps import Acesso, AcessoAtual, Db, Escrita
 from ..models import Agrupamento, DescricaoSubmissao, Grupo, Submissao
 from ..schemas import (
     AgrupamentoCriar,
@@ -26,7 +27,7 @@ from .exercicios import buscar_exercicio
 router = APIRouter(prefix="/api", tags=["agrupamentos"])
 
 
-def _carregar(db: Db, agrupamento_id: int) -> Agrupamento:
+def _carregar(db: Db, agrupamento_id: UUID, acesso: Acesso) -> Agrupamento:
     agrupamento = db.scalar(
         select(Agrupamento)
         .where(Agrupamento.id == agrupamento_id)
@@ -35,13 +36,12 @@ def _carregar(db: Db, agrupamento_id: int) -> Agrupamento:
             selectinload(Agrupamento.descricoes).selectinload(DescricaoSubmissao.submissao),
         )
     )
-    if agrupamento is None:
+    if agrupamento is None or not acesso.pode_ver(agrupamento.exercicio):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Agrupamento não encontrado.")
     return agrupamento
 
 
 def _contagem(agrupamento: Agrupamento) -> Counter:
-    """Quantas vezes cada submissão aparece nos grupos do agrupamento."""
     return Counter(s.id for g in agrupamento.grupos for s in g.submissoes)
 
 
@@ -56,6 +56,7 @@ def _detalhe(db: Db, agrupamento: Agrupamento) -> AgrupamentoDetalhe:
         id=agrupamento.id,
         exercicio_id=agrupamento.exercicio_id,
         exercicio_titulo=agrupamento.exercicio.titulo,
+        exercicio_enunciado=agrupamento.exercicio.enunciado,
         modelo=agrupamento.modelo,
         observacao=agrupamento.observacao,
         criado_em=agrupamento.criado_em,
@@ -94,8 +95,8 @@ def _detalhe(db: Db, agrupamento: Agrupamento) -> AgrupamentoDetalhe:
 @router.get(
     "/exercicios/{exercicio_id}/agrupamentos", response_model=list[AgrupamentoResumo]
 )
-def listar_agrupamentos(exercicio_id: int, db: Db):
-    buscar_exercicio(db, exercicio_id)
+def listar_agrupamentos(exercicio_id: UUID, db: Db, acesso: AcessoAtual):
+    buscar_exercicio(db, exercicio_id, acesso)
     agrupamentos = db.scalars(
         select(Agrupamento)
         .where(Agrupamento.exercicio_id == exercicio_id)
@@ -126,14 +127,14 @@ def listar_agrupamentos(exercicio_id: int, db: Db):
     status_code=status.HTTP_201_CREATED,
     dependencies=[Escrita],
 )
-def criar_agrupamento(dados: AgrupamentoCriar, db: Db):
+def criar_agrupamento(dados: AgrupamentoCriar, db: Db, acesso: AcessoAtual):
     """Recebe o resultado do agrupamento (ex.: enviado pelo n8n).
 
     Os grupos referenciam as submissões pelo `identificador`. Se o LLM devolver
     algum identificador que não existe no exercício, nada é salvo e a resposta (422)
     lista os identificadores desconhecidos.
     """
-    exercicio = buscar_exercicio(db, dados.exercicio_id)
+    exercicio = buscar_exercicio(db, dados.exercicio_id, acesso)
     submissoes = _submissoes_por_identificador(db, exercicio.id)
     _validar_identificadores(
         submissoes,
@@ -142,7 +143,7 @@ def criar_agrupamento(dados: AgrupamentoCriar, db: Db):
     )
 
     resposta = dados.resposta_llm
-    if isinstance(resposta, str):  # o n8n às vezes entrega o JSON como texto
+    if isinstance(resposta, str):
         try:
             resposta = json.loads(resposta)
         except ValueError:
@@ -155,7 +156,7 @@ def criar_agrupamento(dados: AgrupamentoCriar, db: Db):
         resposta_llm=resposta,
     )
     for ordem, g in enumerate(dados.grupos):
-        membros = dict.fromkeys(g.submissoes)  # remove repetições dentro do mesmo grupo
+        membros = dict.fromkeys(g.submissoes)
         agrupamento.grupos.append(
             Grupo(
                 nome=g.nome,
@@ -168,7 +169,7 @@ def criar_agrupamento(dados: AgrupamentoCriar, db: Db):
     agrupamento.descricoes = _novas_descricoes(submissoes, dados.descricoes)
     db.add(agrupamento)
     db.commit()
-    return _detalhe(db, _carregar(db, agrupamento.id))
+    return _detalhe(db, _carregar(db, agrupamento.id, acesso))
 
 
 @router.put(
@@ -176,24 +177,26 @@ def criar_agrupamento(dados: AgrupamentoCriar, db: Db):
     response_model=AgrupamentoDetalhe,
     dependencies=[Escrita],
 )
-def substituir_descricoes(agrupamento_id: int, dados: DescricoesEntrada, db: Db):
+def substituir_descricoes(
+    agrupamento_id: UUID, dados: DescricoesEntrada, db: Db, acesso: AcessoAtual
+):
     """Guarda (substituindo as anteriores) as descrições da IA usadas no agrupamento.
 
     Aceita a lista no formato do LLM: `[{"data": [{"codigo_id", "descricao",
     "atende_ao_enunciado"}]}]`.
     """
-    agrupamento = _carregar(db, agrupamento_id)
+    agrupamento = _carregar(db, agrupamento_id, acesso)
     submissoes = _submissoes_por_identificador(db, agrupamento.exercicio_id)
     _validar_identificadores(submissoes, [d.identificador for d in dados.descricoes])
     agrupamento.descricoes.clear()
-    db.flush()  # apaga as antigas antes de inserir (restrição de unicidade)
+    db.flush()
     agrupamento.descricoes.extend(_novas_descricoes(submissoes, dados.descricoes))
     db.commit()
     db.expire_all()
-    return _detalhe(db, _carregar(db, agrupamento.id))
+    return _detalhe(db, _carregar(db, agrupamento.id, acesso))
 
 
-def _submissoes_por_identificador(db: Db, exercicio_id: int) -> dict[str, Submissao]:
+def _submissoes_por_identificador(db: Db, exercicio_id: UUID) -> dict[str, Submissao]:
     return {
         s.identificador: s
         for s in db.scalars(select(Submissao).where(Submissao.exercicio_id == exercicio_id))
@@ -201,7 +204,6 @@ def _submissoes_por_identificador(db: Db, exercicio_id: int) -> dict[str, Submis
 
 
 def _validar_identificadores(submissoes: dict[str, Submissao], ids: list[str]) -> None:
-    """Se algum identificador não existir no exercício, nada é salvo (422)."""
     desconhecidos = sorted({i for i in ids if i not in submissoes})
     if desconhecidos:
         raise HTTPException(
@@ -216,7 +218,6 @@ def _validar_identificadores(submissoes: dict[str, Submissao], ids: list[str]) -
 def _novas_descricoes(
     submissoes: dict[str, Submissao], descricoes: list[DescricaoEntrada]
 ) -> list[DescricaoSubmissao]:
-    # Se o mesmo código aparecer mais de uma vez, vale a última descrição.
     por_id = {d.identificador: d for d in descricoes}
     return [
         DescricaoSubmissao(
@@ -228,22 +229,21 @@ def _novas_descricoes(
     ]
 
 
-# Declarada antes de /agrupamentos/{agrupamento_id} para "comparar" não ser lido como id.
 @router.get("/agrupamentos/comparar", response_model=ComparacaoSaida)
 def comparar_agrupamentos(
     db: Db,
-    a: int = Query(description="id do primeiro agrupamento"),
-    b: int = Query(description="id do segundo agrupamento"),
+    acesso: AcessoAtual,
+    a: UUID = Query(description="id do primeiro agrupamento"),
+    b: UUID = Query(description="id do segundo agrupamento"),
 ):
-    agr_a, agr_b = _carregar(db, a), _carregar(db, b)
+    agr_a, agr_b = _carregar(db, a, acesso), _carregar(db, b, acesso)
     if agr_a.exercicio_id != agr_b.exercicio_id:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             "Só é possível comparar agrupamentos do mesmo exercício.",
         )
 
-    def rotulos(agr: Agrupamento) -> dict[int, int]:
-        # Considera só submissões que estão em exatamente um grupo.
+    def rotulos(agr: Agrupamento) -> dict[UUID, int]:
         contagem = _contagem(agr)
         return {
             s.id: indice
@@ -273,8 +273,8 @@ def comparar_agrupamentos(
 
 
 @router.get("/agrupamentos/{agrupamento_id}", response_model=AgrupamentoDetalhe)
-def obter_agrupamento(agrupamento_id: int, db: Db):
-    return _detalhe(db, _carregar(db, agrupamento_id))
+def obter_agrupamento(agrupamento_id: UUID, db: Db, acesso: AcessoAtual):
+    return _detalhe(db, _carregar(db, agrupamento_id, acesso))
 
 
 @router.delete(
@@ -282,6 +282,6 @@ def obter_agrupamento(agrupamento_id: int, db: Db):
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Escrita],
 )
-def remover_agrupamento(agrupamento_id: int, db: Db):
-    db.delete(_carregar(db, agrupamento_id))
+def remover_agrupamento(agrupamento_id: UUID, db: Db, acesso: AcessoAtual):
+    db.delete(_carregar(db, agrupamento_id, acesso))
     db.commit()

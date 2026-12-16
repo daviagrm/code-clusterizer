@@ -8,15 +8,15 @@ import {
   useState,
 } from 'react'
 import type { Descricao, Grupo } from '../tipos'
+import { cx, Selo } from './ui'
 
-// Medidas em px na escala 1 (telas largas). Em telas estreitas tudo encolhe junto.
-const PONTO = 6 // raio do ponto de cada código
-const PASSO = 12.5 // espaçamento da espiral de pontos dentro da bolha
-const FOLGA = 9 // espaço entre os pontos e a borda da bolha
+const PONTO = 6
+const PASSO = 12.5
+const FOLGA = 9
 const RAIO_MIN = 28
 const LARGURA_LEGENDA = 150
 const ALTURA_LEGENDA = 44
-const DESLOC_COLISAO = 18 // centro do círculo de colisão desce para cobrir a legenda
+const DESLOC_COLISAO = 18
 const ANGULO_AUREO = Math.PI * (3 - Math.sqrt(5))
 
 interface Ponto {
@@ -24,18 +24,15 @@ interface Ponto {
   y: number
 }
 
-/** Estado da simulação de uma bolha. */
 interface No extends Ponto {
-  id: number
+  id: string
   vx: number
   vy: number
   fixo: boolean
 }
 
-/** Medidas fixas de uma bolha. */
 interface ItemBolha {
   r: number
-  /** Raio do círculo que cobre a bolha e a legenda abaixo dela (usado na colisão). */
   R: number
   meiaLargura: number
   pontos: Ponto[]
@@ -52,13 +49,12 @@ interface Arrasto {
 
 interface EstadoDica extends Ponto {
   grupo: number
-  sub: number | null
+  sub: string | null
 }
 
 const reduzMovimento = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-/** Posição dos pontos numa espiral de girassol: cada ponto ocupa a mesma área. */
 function espiral(n: number, passo: number): Ponto[] {
   if (n === 1) return [{ x: 0, y: 0 }]
   return Array.from({ length: n }, (_, i) => {
@@ -70,23 +66,47 @@ function espiral(n: number, passo: number): Ponto[] {
 const resumir = (texto: string, max: number) =>
   texto.length > max ? texto.slice(0, max).trimEnd() + '…' : texto
 
-interface Props {
-  grupos: Grupo[]
-  /** Descrições da IA por id de submissão. */
-  descricoes: Map<number, Descricao>
-  /** Índice do grupo selecionado. */
-  grupoSel: number
-  /** Id da submissão selecionada. */
-  submissaoSel: number | null
-  aoSelecionarGrupo: (indice: number) => void
-  aoSelecionarSubmissao: (indiceGrupo: number, submissaoId: number) => void
+
+const SOMBRA_BOLHA = 'shadow-[0_1px_3px_rgb(29_37_38/0.08)]'
+const SOMBRA_FOCO =
+  'group-hover:shadow-[0_4px_14px_rgb(29_37_38/0.14)] group-focus-visible:shadow-[0_4px_14px_rgb(29_37_38/0.14)]'
+const CRESCE_NO_FOCO = 'group-hover:scale-105 group-focus-visible:scale-105'
+
+function classesCirculo(ativa: boolean, naoAtende: boolean, arrastando: boolean) {
+  return cx(
+    'absolute rounded-full transition duration-200 animate-surgir motion-reduce:animate-none',
+    'group-focus-visible:outline-2 group-focus-visible:outline-offset-3 group-focus-visible:outline-destaque',
+    naoAtende
+      ? 'bg-[radial-gradient(circle_at_35%_30%,#fff7f6,var(--color-nao-fundo)_70%)]'
+      : 'bg-[radial-gradient(circle_at_35%_30%,#f2f8f8,var(--color-destaque-claro)_70%)]',
+    ativa ? 'border-3 border-laranja' : cx('border-2', naoAtende ? 'border-nao-borda' : 'border-bolha-borda'),
+    arrastando
+      ? 'scale-108 shadow-[0_10px_24px_rgb(29_37_38/0.2)]'
+      : ativa
+        ? cx(CRESCE_NO_FOCO, 'shadow-[0_0_0_6px_rgb(224_122_47/0.15)]')
+        : cx(CRESCE_NO_FOCO, SOMBRA_BOLHA, SOMBRA_FOCO),
+  )
 }
 
-/**
- * Grupos de um agrupamento como bolhas: a área de cada bolha é proporcional ao número
- * de códigos e cada ponto dentro dela é um código. As bolhas se acomodam sozinhas
- * (uma física simples de atração ao centro + colisão) e podem ser arrastadas.
- */
+function classesPonto(naoAtende: boolean, ativo: boolean) {
+  return cx(
+    'absolute cursor-pointer rounded-full transition duration-150',
+    'animate-surgir-rapido motion-reduce:animate-none',
+    ativo
+      ? 'scale-145 bg-laranja shadow-[0_0_0_2px_#fff,0_0_0_4px_var(--color-laranja)]'
+      : cx('hover:scale-150', naoAtende ? 'bg-erro' : 'bg-destaque'),
+  )
+}
+
+interface Props {
+  grupos: Grupo[]
+  descricoes: Map<string, Descricao>
+  grupoSel: number
+  submissaoSel: string | null
+  aoSelecionarGrupo: (indice: number) => void
+  aoSelecionarSubmissao: (indiceGrupo: number, submissaoId: string) => void
+}
+
 export default function Bolhas({
   grupos,
   descricoes,
@@ -121,10 +141,8 @@ export default function Bolhas({
 
   const total = useMemo(() => grupos.reduce((s, g) => s + g.submissoes.length, 0), [grupos])
 
-  // Medidas fixas de cada bolha (raio, pontos) e a altura da área.
   const desenho = useMemo(() => {
     const escala = Math.min(1, Math.max(0.68, largura / 760))
-    // Com poucos códigos as bolhas crescem, para não sobrar uma área vazia.
     const zoom = escala * Math.min(1.8, Math.max(1, Math.sqrt(40 / Math.max(total, 1))))
     const ponto = PONTO * zoom
     const larguraLegenda = LARGURA_LEGENDA * escala
@@ -149,7 +167,6 @@ export default function Bolhas({
     return { escala, ponto, larguraLegenda, itens, altura }
   }, [grupos, largura, total])
 
-  // ---------- simulação ----------
 
   const passo = useCallback(() => {
     const { largura: W, altura: H, itens } = medidas.current
@@ -165,7 +182,6 @@ export default function Bolhas({
       n.x += n.vx
       n.y += n.vy
     }
-    // Colisão: empurra os pares que se sobrepõem; o maior se move menos.
     for (let volta = 0; volta < 3; volta++) {
       for (let i = 0; i < ns.length; i++) {
         for (let j = i + 1; j < ns.length; j++) {
@@ -195,7 +211,6 @@ export default function Bolhas({
         }
       }
     }
-    // Mantém dentro da área.
     ns.forEach((n, i) => {
       const { r, meiaLargura } = itens[i]
       n.x = Math.min(Math.max(n.x, meiaLargura + 4), W - meiaLargura - 4)
@@ -218,7 +233,6 @@ export default function Bolhas({
     (a: number) => {
       alfa.current = Math.max(alfa.current, a)
       if (reduzMovimento()) {
-        // Sem animação: calcula a posição final de uma vez.
         for (let i = 0; i < 400 && alfa.current > 0.01; i++) passo()
         setQuadro((q) => q + 1)
       } else if (!quadroPendente.current) {
@@ -230,7 +244,6 @@ export default function Bolhas({
 
   useEffect(() => () => cancelAnimationFrame(quadroPendente.current), [])
 
-  // (Re)inicia as posições quando os grupos ou o tamanho da área mudam.
   useLayoutEffect(() => {
     if (!largura) return
     const anterior = medidas.current
@@ -238,7 +251,6 @@ export default function Bolhas({
     const porId = new Map(nos.current.map((n) => [n.id, n]))
     medidas.current = { largura, altura: desenho.altura, itens: desenho.itens }
 
-    // Os maiores começam no centro; os demais em espiral ao redor.
     const ordem = grupos
       .map((g, i) => [i, g.submissoes.length])
       .sort((a, b) => b[1] - a[1])
@@ -265,7 +277,6 @@ export default function Bolhas({
     aquecer(reaproveitados === grupos.length ? 0.35 : 1)
   }, [grupos, largura, desenho, aquecer])
 
-  // ---------- interação ----------
 
   function pontoNaCaixa(e: EventoPonteiro): Ponto {
     const ret = caixa.current!.getBoundingClientRect()
@@ -319,7 +330,7 @@ export default function Bolhas({
     if (a.movido) {
       aquecer(0.2)
     } else if (a.sub != null) {
-      aoSelecionarSubmissao(a.i, Number(a.sub))
+      aoSelecionarSubmissao(a.i, a.sub)
     } else {
       aoSelecionarGrupo(a.i)
     }
@@ -336,19 +347,22 @@ export default function Bolhas({
       x: p.x,
       y: p.y,
       grupo: Number(alvoGrupo.dataset.grupo),
-      sub: alvoSub ? Number(alvoSub.dataset.sub) : null,
+      sub: alvoSub?.dataset.sub ?? null,
     })
   }
 
-  // ---------- desenho ----------
 
   const { ponto, larguraLegenda, itens, altura } = desenho
 
   return (
-    <div className="bolhas-quadro">
+    <div>
       <div
         ref={caixa}
-        className="bolhas"
+        className={cx(
+          'relative overflow-hidden rounded-md bg-[#fafbfb] bg-size-[18px_18px]',
+          'bg-[radial-gradient(circle,#e4e9e9_1px,transparent_1.2px)]',
+          'transition-[height] duration-300 ease-in-out motion-reduce:transition-none',
+        )}
         style={{ height: altura }}
         onPointerMove={atualizarDica}
         onPointerLeave={() => setDica(null)}
@@ -369,14 +383,10 @@ export default function Bolhas({
                 tabIndex={0}
                 aria-pressed={ativa}
                 aria-label={`${g.nome}: ${n} código${n === 1 ? '' : 's'}`}
-                className={[
-                  'bolha',
-                  ativa && 'ativa',
-                  g.atende_ao_enunciado === false && 'nao-atende',
-                  arrastando === i && 'arrastando',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
+                className={cx(
+                  'group absolute top-0 left-0 size-0 touch-none outline-none select-none',
+                  arrastando === i ? 'cursor-grabbing' : 'cursor-grab',
+                )}
                 style={{ transform: `translate(${no.x}px, ${no.y}px)`, zIndex: arrastando === i ? 3 : ativa ? 2 : 1 }}
                 onPointerDown={(e) => aoPressionar(e, i)}
                 onPointerMove={aoMover}
@@ -390,7 +400,7 @@ export default function Bolhas({
                 }}
               >
                 <div
-                  className="bolha-circulo"
+                  className={classesCirculo(ativa, g.atende_ao_enunciado === false, arrastando === i)}
                   style={{
                     width: 2 * it.r,
                     height: 2 * it.r,
@@ -406,13 +416,7 @@ export default function Bolhas({
                       <span
                         key={s.id}
                         data-sub={s.id}
-                        className={[
-                          'ponto',
-                          naoAtende && 'nao',
-                          ativa && s.id === submissaoSel && 'ativo',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
+                        className={classesPonto(naoAtende, ativa && s.id === submissaoSel)}
                         style={{
                           width: 2 * ponto,
                           height: 2 * ponto,
@@ -425,11 +429,18 @@ export default function Bolhas({
                   })}
                 </div>
                 <div
-                  className="bolha-legenda"
+                  className="pointer-events-none absolute flex flex-col items-center text-center leading-[1.2]"
                   style={{ top: it.r + 6, width: larguraLegenda, left: -larguraLegenda / 2 }}
                 >
-                  <span className="bolha-nome">{g.nome}</span>
-                  <span className="bolha-qtd">
+                  <span
+                    className={cx(
+                      'line-clamp-2 text-[0.82rem] font-semibold',
+                      ativa && 'text-[#b5571a]',
+                    )}
+                  >
+                    {g.nome}
+                  </span>
+                  <span className="text-[0.75rem] text-secundario tabular-nums">
                     {n} · {pct}%
                   </span>
                 </div>
@@ -449,21 +460,17 @@ export default function Bolhas({
         )}
       </div>
 
-      <ul className="bolhas-legenda" aria-label="Legenda">
-        <li>
-          <span className="amostra bolha-amostra" /> atende ao enunciado
+      <ul
+        className="mt-[0.6rem] flex flex-wrap gap-x-[1.1rem] gap-y-[0.3rem] text-[0.8rem] text-secundario"
+        aria-label="Legenda"
+      >
+        <li className="flex items-center gap-[0.35rem]">
+          <span className="inline-block size-3.5 rounded-full border-2 border-bolha-borda bg-destaque-claro" />{' '}
+          atende
         </li>
-        <li>
-          <span className="amostra bolha-amostra nao-atende" /> não atende
-        </li>
-        <li>
-          <span className="amostra ponto-amostra" /> código
-        </li>
-        <li>
-          <span className="amostra ponto-amostra nao" /> código que a IA julgou não atender
-        </li>
-        <li>
-          <span className="amostra ponto-amostra ativo" /> selecionado
+        <li className="flex items-center gap-[0.35rem]">
+          <span className="inline-block size-3.5 rounded-full border-2 border-nao-borda bg-nao-fundo" />{' '}
+          não atende
         </li>
       </ul>
     </div>
@@ -473,7 +480,7 @@ export default function Bolhas({
 interface PropsDica {
   dica: EstadoDica
   grupos: Grupo[]
-  descricoes: Map<number, Descricao>
+  descricoes: Map<string, Descricao>
   total: number
   largura: number
   altura: number
@@ -484,7 +491,6 @@ function Dica({ dica, grupos, descricoes, total, largura, altura }: PropsDica) {
   if (!g) return null
   const largDica = Math.min(280, largura - 16)
   const esquerda = Math.min(Math.max(dica.x + 14, 8), largura - largDica - 8)
-  // Na metade de baixo da área, a dica abre para cima do cursor.
   const acima = dica.y > altura * 0.55
   const posicao = acima
     ? { top: dica.y - 12, transform: 'translateY(-100%)' }
@@ -495,12 +501,8 @@ function Dica({ dica, grupos, descricoes, total, largura, altura }: PropsDica) {
     const d = descricoes.get(dica.sub)
     conteudo = (
       <>
-        <strong className="dica-codigo">{s?.identificador}</strong>
-        {d?.atende_ao_enunciado != null && (
-          <span className={`selo ${d.atende_ao_enunciado ? 'sim' : 'nao'}`}>
-            {d.atende_ao_enunciado ? 'atende' : 'não atende'}
-          </span>
-        )}
+        <strong className="font-mono text-[0.82rem]">{s?.identificador}</strong>
+        {d?.atende_ao_enunciado != null && <Selo atende={d.atende_ao_enunciado} />}
       </>
     )
   } else {
@@ -508,15 +510,24 @@ function Dica({ dica, grupos, descricoes, total, largura, altura }: PropsDica) {
     conteudo = (
       <>
         <strong>{g.nome}</strong>
-        <span className="dica-qtd">
+        <span className="text-secundario tabular-nums">
           {n} código{n === 1 ? '' : 's'} · {total ? Math.round((n / total) * 100) : 0}%
         </span>
-        {g.descricao && <p>{resumir(g.descricao, 200)}</p>}
+        {g.descricao && (
+          <p className="mt-[0.2rem] basis-full text-secundario">{resumir(g.descricao, 200)}</p>
+        )}
       </>
     )
   }
   return (
-    <div className="bolhas-dica" style={{ left: esquerda, width: largDica, ...posicao }}>
+    <div
+      className={cx(
+        'pointer-events-none absolute z-10 flex flex-wrap items-center gap-x-2 gap-y-[0.2rem]',
+        'rounded-lg border border-borda bg-superficie px-3 py-[0.55rem] text-[0.85rem] leading-[1.4]',
+        'shadow-[0_6px_20px_rgb(29_37_38/0.15)]',
+      )}
+      style={{ left: esquerda, width: largDica, ...posicao }}
+    >
       {conteudo}
     </div>
   )

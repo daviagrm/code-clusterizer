@@ -1,12 +1,6 @@
-"""Carrega dados FICTÍCIOS na API para testar o site.
-
-Uso (com a API rodando):
-    python exemplo/carregar_exemplo.py
-    python exemplo/carregar_exemplo.py --url http://localhost:8000 --chave minha-chave
-"""
-
 import argparse
 import json
+import os
 import urllib.error
 import urllib.request
 
@@ -120,7 +114,6 @@ AGRUPAMENTO_A = [
     },
 ]
 
-# Segundo "modelo": junta grupos e deixa S08 de fora, para testar a comparação e os avisos.
 AGRUPAMENTO_B = [
     {
         "nome": "Ponteiros em laço",
@@ -156,7 +149,11 @@ def enviar(url: str, metodo: str, corpo, chave: str | None):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://localhost:8000")
-    parser.add_argument("--chave", default=None, help="valor de API_KEY, se definida")
+    parser.add_argument(
+        "--chave",
+        default=os.environ.get("API_KEY"),
+        help="valor de API_KEY do .env da API (padrão: variável de ambiente API_KEY)",
+    )
     args = parser.parse_args()
     api = args.url.rstrip("/") + "/api"
 

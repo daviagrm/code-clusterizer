@@ -1,9 +1,12 @@
+from uuid import UUID
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
-from ..deps import Db, Escrita
+from ..deps import Acesso, AcessoAtual, Db, Escrita
 from ..models import Agrupamento, Exercicio, Submissao
 from ..schemas import (
+    ExercicioAlterar,
     ExercicioCriar,
     ExercicioSaida,
     ImportacaoSaida,
@@ -26,7 +29,7 @@ def _consulta_exercicios():
         .where(Agrupamento.exercicio_id == Exercicio.id)
         .scalar_subquery()
     )
-    return select(Exercicio, n_sub, n_agr).order_by(Exercicio.id)
+    return select(Exercicio, n_sub, n_agr).order_by(Exercicio.criado_em, Exercicio.id)
 
 
 def _saida(exercicio: Exercicio, n_sub: int, n_agr: int) -> ExercicioSaida:
@@ -34,32 +37,50 @@ def _saida(exercicio: Exercicio, n_sub: int, n_agr: int) -> ExercicioSaida:
         id=exercicio.id,
         titulo=exercicio.titulo,
         enunciado=exercicio.enunciado,
+        publico=exercicio.publico,
         criado_em=exercicio.criado_em,
         n_submissoes=n_sub,
         n_agrupamentos=n_agr,
     )
 
 
-def buscar_exercicio(db: Db, exercicio_id: int) -> Exercicio:
-    exercicio = db.get(Exercicio, exercicio_id)
-    if exercicio is None:
+def exigir_visivel(exercicio: Exercicio | None, acesso: Acesso) -> Exercicio:
+    if exercicio is None or not acesso.pode_ver(exercicio):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Exercício não encontrado.")
     return exercicio
 
 
+def buscar_exercicio(db: Db, exercicio_id: UUID, acesso: Acesso) -> Exercicio:
+    return exigir_visivel(db.get(Exercicio, exercicio_id), acesso)
+
+
 @router.get("/exercicios", response_model=list[ExercicioSaida])
-def listar_exercicios(db: Db):
-    return [_saida(*linha) for linha in db.execute(_consulta_exercicios()).all()]
+def listar_exercicios(db: Db, acesso: AcessoAtual):
+    """Sem login, lista só os exercícios públicos."""
+    consulta = _consulta_exercicios()
+    if not acesso.total:
+        consulta = consulta.where(Exercicio.publico.is_(True))
+    return [_saida(*linha) for linha in db.execute(consulta).all()]
 
 
 @router.get("/exercicios/{exercicio_id}", response_model=ExercicioSaida)
-def obter_exercicio(exercicio_id: int, db: Db):
+def obter_exercicio(exercicio_id: UUID, db: Db, acesso: AcessoAtual):
     linha = db.execute(
         _consulta_exercicios().where(Exercicio.id == exercicio_id)
     ).first()
-    if linha is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Exercício não encontrado.")
+    exigir_visivel(linha[0] if linha else None, acesso)
     return _saida(*linha)
+
+
+@router.patch("/exercicios/{exercicio_id}", response_model=ExercicioSaida)
+def alterar_exercicio(
+    exercicio_id: UUID, dados: ExercicioAlterar, db: Db, acesso: Acesso = Escrita
+):
+    """Torna o exercício público ou privado."""
+    exercicio = buscar_exercicio(db, exercicio_id, acesso)
+    exercicio.publico = dados.publico
+    db.commit()
+    return obter_exercicio(exercicio_id, db, acesso)
 
 
 @router.post(
@@ -81,16 +102,16 @@ def criar_exercicio(dados: ExercicioCriar, db: Db):
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Escrita],
 )
-def remover_exercicio(exercicio_id: int, db: Db):
-    db.delete(buscar_exercicio(db, exercicio_id))
+def remover_exercicio(exercicio_id: UUID, db: Db, acesso: AcessoAtual):
+    db.delete(buscar_exercicio(db, exercicio_id, acesso))
     db.commit()
 
 
 @router.get(
     "/exercicios/{exercicio_id}/submissoes", response_model=list[SubmissaoResumo]
 )
-def listar_submissoes(exercicio_id: int, db: Db):
-    buscar_exercicio(db, exercicio_id)
+def listar_submissoes(exercicio_id: UUID, db: Db, acesso: AcessoAtual):
+    buscar_exercicio(db, exercicio_id, acesso)
     return db.scalars(
         select(Submissao)
         .where(Submissao.exercicio_id == exercicio_id)
@@ -103,9 +124,11 @@ def listar_submissoes(exercicio_id: int, db: Db):
     response_model=ImportacaoSaida,
     dependencies=[Escrita],
 )
-def importar_submissoes(exercicio_id: int, dados: list[SubmissaoEntrada], db: Db):
+def importar_submissoes(
+    exercicio_id: UUID, dados: list[SubmissaoEntrada], db: Db, acesso: AcessoAtual
+):
     """Cria as submissões; se o identificador já existir no exercício, atualiza o código."""
-    buscar_exercicio(db, exercicio_id)
+    buscar_exercicio(db, exercicio_id, acesso)
     existentes = {
         s.identificador: s
         for s in db.scalars(
@@ -129,8 +152,8 @@ def importar_submissoes(exercicio_id: int, dados: list[SubmissaoEntrada], db: Db
 
 
 @router.get("/submissoes/{submissao_id}", response_model=SubmissaoSaida)
-def obter_submissao(submissao_id: int, db: Db):
+def obter_submissao(submissao_id: UUID, db: Db, acesso: AcessoAtual):
     submissao = db.get(Submissao, submissao_id)
-    if submissao is None:
+    if submissao is None or not acesso.pode_ver(submissao.exercicio):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Submissão não encontrada.")
     return submissao

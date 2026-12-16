@@ -7,7 +7,6 @@
     "jsx": "react-jsx",
     "types": ["vite/client"],
 
-    // O Vite (esbuild/oxc) faz a transpilação; o tsc só verifica os tipos.
     "noEmit": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,

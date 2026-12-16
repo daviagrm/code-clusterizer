@@ -2,11 +2,27 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Link, useParams } from 'react-router-dom'
 import { buscar, formatarData, textoDoErro, useBusca } from '../api'
+import { useAutenticacao } from '../autenticacao'
 import Bolhas from '../components/Bolhas'
 import CodigoFonte from '../components/CodigoFonte'
 import EntradaColavel from '../components/EntradaColavel'
 import Estado from '../components/Estado'
-import { Atende } from '../components/Importacao'
+import {
+  acoes,
+  Atende,
+  aviso,
+  botao,
+  botaoLink,
+  botaoSecundario,
+  cx,
+  dica,
+  textoErro,
+  textoLivre,
+  formulario,
+  painel,
+  trilha,
+  vazio,
+} from '../components/ui'
 import { EXEMPLO_DESCRICOES, type Leitura, lerEntradaDescricoes } from '../importacao'
 import type {
   Agrupamento as TipoAgrupamento,
@@ -17,30 +33,30 @@ import type {
 
 export default function Agrupamento() {
   const { id } = useParams()
+  const { usuario } = useAutenticacao()
   const { dados: agr, erro, carregando, recarregar } = useBusca<TipoAgrupamento>(
     `/agrupamentos/${id}`,
   )
   const [grupoSel, setGrupoSel] = useState(0)
-  const [submissaoSel, setSubmissaoSel] = useState<number | null>(null)
+  const [submissaoSel, setSubmissaoSel] = useState<string | null>(null)
   const [importandoDescricoes, setImportandoDescricoes] = useState(false)
 
-  // Ao trocar de agrupamento, volta para o 1º grupo.
   useEffect(() => {
     setGrupoSel(0)
     setSubmissaoSel(null)
   }, [id])
 
   const descricoes = useMemo(
-    () => new Map<number, Descricao>((agr?.descricoes ?? []).map((d) => [d.submissao_id, d])),
+    () => new Map<string, Descricao>((agr?.descricoes ?? []).map((d) => [d.submissao_id, d])),
     [agr],
   )
 
   const selecionarGrupo = useCallback((indice: number) => {
     setGrupoSel(indice)
-    setSubmissaoSel(null) // mostra a 1ª submissão do grupo
+    setSubmissaoSel(null)
   }, [])
 
-  const selecionarSubmissao = useCallback((indiceGrupo: number, submissaoId: number) => {
+  const selecionarSubmissao = useCallback((indiceGrupo: number, submissaoId: string) => {
     setGrupoSel(indiceGrupo)
     setSubmissaoSel(submissaoId)
   }, [])
@@ -54,13 +70,13 @@ export default function Agrupamento() {
 
   return (
     <>
-      <nav className="trilha">
+      <nav className={trilha}>
         <Link to="/">Exercícios</Link> /{' '}
         <Link to={`/exercicios/${agr.exercicio_id}`}>{agr.exercicio_titulo}</Link> /{' '}
         <span>{agr.modelo}</span>
       </nav>
       <h1>{agr.modelo}</h1>
-      <p className="meta">
+      <p className="my-4 text-secundario">
         {formatarData(agr.criado_em)} · {agr.grupos.length} grupos · {totalAgrupadas} submissões
         agrupadas
         {agr.observacao && <> · {agr.observacao}</>}
@@ -68,10 +84,10 @@ export default function Agrupamento() {
         {agr.descricoes.length > 0
           ? `${agr.descricoes.length} descrições da IA`
           : 'sem descrições da IA'}
-        {!importandoDescricoes && (
+        {usuario && !importandoDescricoes && (
           <>
             {' '}
-            <button className="link" onClick={() => setImportandoDescricoes(true)}>
+            <button className={botaoLink} onClick={() => setImportandoDescricoes(true)}>
               {agr.descricoes.length > 0 ? 'substituir descrições' : 'importar descrições'}
             </button>
           </>
@@ -91,24 +107,30 @@ export default function Agrupamento() {
       )}
 
       {agr.nao_agrupadas.length > 0 && (
-        <p className="aviso">
+        <p className={aviso}>
           {contar(agr.nao_agrupadas.length)} em nenhum grupo:{' '}
           {agr.nao_agrupadas.map((s) => s.identificador).join(', ')}
         </p>
       )}
       {agr.duplicadas.length > 0 && (
-        <p className="aviso">
+        <p className={aviso}>
           {contar(agr.duplicadas.length)} em mais de um grupo:{' '}
           {agr.duplicadas.map((s) => s.identificador).join(', ')}
         </p>
       )}
 
-      <section className="painel">
-        <h2>Grupos</h2>
-        <p className="dica">
+      {agr.exercicio_enunciado && (
+        <section className={painel}>
+          <h2>Enunciado</h2>
+          <p className={textoLivre}>{agr.exercicio_enunciado}</p>
+        </section>
+      )}
+
+      <section className={painel}>
+        <h2>Agrupamentos</h2>
+        <p className={dica}>
           Cada bolha é um grupo e cada ponto dentro dela é um código. O tamanho da bolha
-          acompanha o número de códigos. Clique numa bolha ou num ponto para abrir. Arraste as
-          bolhas para reorganizá-las.
+          acompanha o número de códigos. Clique numa bolha ou num ponto para abrir.
         </p>
         <Bolhas
           grupos={agr.grupos}
@@ -120,19 +142,27 @@ export default function Agrupamento() {
         />
       </section>
 
-      <section className="painel detalhe-grupo">
+      <section className={painel}>
           {grupo && (
             <>
               <h2>
-                {grupo.nome}{' '}
+                Rótulo: {grupo.nome}{' '}
                 {grupo.atende_ao_enunciado != null && <Atende valor={grupo.atende_ao_enunciado} />}
               </h2>
-              {grupo.descricao && <p>{grupo.descricao}</p>}
-              <div className="fichas">
+              Descrição: {grupo.descricao && <p className="my-4">{grupo.descricao}</p>}
+              <div className="mt-[0.6rem] mb-[0.8rem] flex flex-wrap gap-[0.4rem]">
+
+                <h2>Códigos: </h2>
                 {grupo.submissoes.map((s) => (
                   <button
                     key={s.id}
-                    className={`ficha ${s.id === submissaoAtual ? 'ativa' : ''}`}
+                    className={cx(
+                      'cursor-pointer rounded-md border border-transparent px-[0.6rem] py-[0.2rem]',
+                      'font-mono text-[0.85rem]',
+                      s.id === submissaoAtual
+                        ? 'bg-destaque text-white'
+                        : 'bg-destaque-claro text-destaque',
+                    )}
                     onClick={() => setSubmissaoSel(s.id)}
                     title={
                       descricoes.get(s.id)?.atende_ao_enunciado === false
@@ -148,16 +178,16 @@ export default function Agrupamento() {
               {submissaoAtual ? (
                 <Submissao id={submissaoAtual} />
               ) : (
-                <p className="vazio">Grupo sem submissões.</p>
+                <p className={vazio}>Grupo sem submissões.</p>
               )}
             </>
           )}
       </section>
 
       {agr.resposta_llm != null && (
-        <details className="bruto">
-          <summary>Resposta bruta do LLM</summary>
-          <pre>{JSON.stringify(agr.resposta_llm, null, 2)}</pre>
+        <details>
+          <summary className="cursor-pointer text-secundario">Resposta bruta do LLM</summary>
+          <pre className="my-4 max-h-[400px] overflow-auto rounded-md border border-borda bg-superficie p-[0.8rem] text-[0.8rem]">{JSON.stringify(agr.resposta_llm, null, 2)}</pre>
         </details>
       )}
     </>
@@ -168,12 +198,11 @@ interface ValoresDescricoes {
   descricoes: Leitura<DescricaoEntrada[]> | null
 }
 
-/** Exige descrições lidas sem erro (o erro de leitura já aparece no próprio campo). */
 const validarDescricoes = (v: Leitura<DescricaoEntrada[]> | null) =>
   Boolean(v?.dados) || (v?.erro ?? 'Escolha um arquivo ou cole o JSON das descrições.')
 
 interface PropsImportarDescricoes {
-  agrupamentoId: number
+  agrupamentoId: string
   substituindo: boolean
   aoConcluir: () => void
   aoCancelar: () => void
@@ -207,9 +236,9 @@ function ImportarDescricoes({
   }
 
   return (
-    <form className="painel importacao" onSubmit={handleSubmit(enviar)} noValidate>
+    <form className={formulario} onSubmit={handleSubmit(enviar)} noValidate>
       <h2>{substituindo ? 'Substituir' : 'Importar'} descrições da IA</h2>
-      <p className="dica">
+      <p className={dica}>
         JSON com a descrição individual de cada código (<code>codigo_id</code>,{' '}
         <code>descricao</code> e <code>atende_ao_enunciado</code>), no formato em que o LLM
         devolve.
@@ -232,17 +261,17 @@ function ImportarDescricoes({
               }}
             />
             {field.value?.dados && (
-              <p className="secundario">{field.value.dados.length} descrição(ões) lida(s).</p>
+              <p className="my-4 text-secundario">{field.value.dados.length} descrição(ões) lida(s).</p>
             )}
           </>
         )}
       />
-      {errors.root?.servidor && <p className="erro">{errors.root.servidor.message}</p>}
-      <div className="acoes">
-        <button type="button" className="botao-secundario" onClick={aoCancelar}>
+      {errors.root?.servidor && <p className={textoErro}>{errors.root.servidor.message}</p>}
+      <div className={acoes}>
+        <button type="button" className={botaoSecundario} onClick={aoCancelar}>
           Cancelar
         </button>
-        <button type="submit" disabled={isSubmitting}>
+        <button type="submit" className={botao} disabled={isSubmitting}>
           {isSubmitting ? 'Salvando…' : 'Salvar descrições'}
         </button>
       </div>
@@ -252,7 +281,7 @@ function ImportarDescricoes({
 
 const contar = (n: number) => (n === 1 ? '1 submissão aparece' : `${n} submissões aparecem`)
 
-function Submissao({ id }: { id: number }) {
+function Submissao({ id }: { id: string }) {
   const { dados, erro, carregando } = useBusca<TipoSubmissao>(`/submissoes/${id}`)
   if (!dados || dados.id !== id) return <Estado erro={erro} carregando={carregando} />
   const linguagem = dados.metadados?.linguagem

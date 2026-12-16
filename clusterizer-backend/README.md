@@ -16,6 +16,7 @@ pip install -r requirements.txt
 cp .env.example .env             # defina a senha do Postgres (2 lugares)
 docker compose up -d             # sobe o Postgres
 uvicorn app.main:app --reload    # http://localhost:8000
+python -m app.criar_admin        # em outro terminal: cria o primeiro admin (uma vez)
 ```
 
 Senhas e chaves ficam só no `.env`, que não vai para o git: o `compose.yaml` e a API
@@ -29,7 +30,7 @@ Sem Docker? Use SQLite no `.env`: `DATABASE_URL=sqlite:///./agrupamentos.db`.
 Dados de exemplo (fictícios), com a API rodando:
 
 ```bash
-python exemplo/carregar_exemplo.py
+python exemplo/carregar_exemplo.py --chave <API_KEY do .env>
 ```
 
 Testes: `pytest` (usam SQLite em memória, não precisam do Postgres).
@@ -37,14 +38,20 @@ Testes: `pytest` (usam SQLite em memória, não precisam do Postgres).
 ## Modelo de dados
 
 ```
-exercicio        (id, titulo, enunciado, criado_em)
+exercicio        (id, titulo, enunciado, publico, criado_em)
 submissao        (id, exercicio_id, identificador, codigo, metadados JSONB)
 agrupamento      (id, exercicio_id, modelo, observacao, resposta_llm JSONB, criado_em)
 grupo            (id, agrupamento_id, nome, descricao, ordem)
 grupo_submissao  (grupo_id, submissao_id)
 descricao_submissao (id, agrupamento_id, submissao_id, descricao, atende_ao_enunciado)
+usuario          (id, email, nome, senha_hash, admin, ativo, criado_em)
+sessao           (id, usuario_id, token_hash, criada_em, expira_em)
 ```
 
+- Todos os `id` são UUIDs (v4), gerados pela API, ex.:
+  `8daf1527-fd80-4df1-9ae6-6badbcb23577`. Bancos antigos, com ids numéricos, são
+  convertidos sozinhos ao iniciar a API, mantendo os dados
+  ([`migracoes/001_ids_uuid.sql`](migracoes/001_ids_uuid.sql)); faça um `pg_dump` antes.
 - `identificador` é o ID que o LLM enxerga (ex.: `S01` ou o ID do CodeBench). Use
   IDs curtos e sem dados do aluno no prompt.
 - Cada execução de um modelo é um `agrupamento` novo; nada é sobrescrito. Assim dá
@@ -55,13 +62,36 @@ descricao_submissao (id, agrupamento_id, submissao_id, descricao, atende_ao_enun
 - Um agrupamento manual (referência humana) pode ser enviado como qualquer outro,
   com `modelo: "humano"`, e comparado com os dos LLMs.
 
+## Login e acesso
+
+- **Sem login, só os exercícios públicos.** Quem não está logado vê apenas os
+  exercícios marcados como públicos (com seus agrupamentos e códigos), só para
+  leitura; é o link que vai para os professores avaliarem. Os privados respondem
+  404, como se não existissem. Logado, vê tudo e pode criar, importar e apagar.
+  Qualquer usuário logado torna um exercício público ou privado
+  (`PATCH /api/exercicios/{id}` com `{"publico": true}`, ou pela página dele no site).
+- **Contas.** Não há cadastro aberto: o primeiro admin é criado no terminal com
+  `python -m app.criar_admin` e depois os admins cadastram os outros no site
+  (página "Usuários"). O mesmo comando, com um e-mail que já existe, redefine a
+  senha e torna a conta admin (útil se o único admin esquecer a senha).
+- **Sessão.** O login gera um token aleatório, guardado num cookie `HttpOnly`
+  e `SameSite=Lax` que dura `SESSAO_DIAS` (14 por padrão). O banco guarda só o hash
+  do token. Sair, trocar a senha ou ser desativado encerra as sessões.
+- **Senhas** são guardadas com scrypt (com sal). Depois de 5 senhas erradas para o
+  mesmo e-mail, o login fica bloqueado por 15 minutos (contagem em memória:
+  reiniciar a API zera).
+- **Máquinas (n8n).** `API_KEY` no `.env` + cabeçalho `X-API-Key` dão o mesmo acesso
+  de um usuário logado (ler tudo e escrever), mas não à gestão de usuários. Sem
+  `API_KEY`, só há acesso por login.
+
 ## Rotas
 
 | Método | Rota | O que faz |
 |---|---|---|
-| GET | `/api/exercicios` | lista exercícios (com contagens) |
+| GET | `/api/exercicios` | lista exercícios (com contagens; sem login, só os públicos) |
 | POST | `/api/exercicios` | cria exercício |
 | GET/DELETE | `/api/exercicios/{id}` | detalhe / remove (com tudo dentro) |
+| PATCH | `/api/exercicios/{id}` | torna público ou privado (`{"publico": true}`) |
 | GET | `/api/exercicios/{id}/submissoes` | lista submissões |
 | POST | `/api/exercicios/{id}/submissoes` | importa submissões em lote (atualiza se o identificador já existir) |
 | GET | `/api/submissoes/{id}` | submissão com o código |
@@ -70,6 +100,15 @@ descricao_submissao (id, agrupamento_id, submissao_id, descricao, atende_ao_enun
 | GET/DELETE | `/api/agrupamentos/{id}` | detalhe com grupos, descrições e avisos / remove |
 | PUT | `/api/agrupamentos/{id}/descricoes` | guarda as descrições da IA (substitui as anteriores) |
 | GET | `/api/agrupamentos/comparar?a=1&b=2` | matriz de contingência + ARI |
+| POST | `/api/auth/login` | entra (`{"email", "senha"}`) e recebe o cookie de sessão |
+| POST | `/api/auth/logout` | sai |
+| GET | `/api/auth/eu` | usuário logado (401 se ninguém) |
+| PUT | `/api/auth/senha` | troca a própria senha (`{"senha_atual", "senha_nova"}`) |
+| GET/POST | `/api/usuarios` | lista / cadastra usuários (só admin) |
+| PATCH/DELETE | `/api/usuarios/{id}` | altera nome, papel, situação ou senha / remove (só admin) |
+
+Rotas de escrita pedem login ou `X-API-Key` (401 sem isso). Leituras de exercícios
+privados respondem 404 para quem não está logado.
 
 ## Enviando do n8n
 
@@ -98,8 +137,8 @@ cloudflared tunnel --url http://localhost:8000
 ```
 
 Copie a URL `https://....trycloudflare.com` que aparecer para o `api_url`. A URL muda
-cada vez que o túnel é reiniciado. Enquanto o túnel estiver aberto, a API fica pública:
-defina `API_KEY` (ver abaixo) ou feche o túnel quando não estiver usando.
+cada vez que o túnel é reiniciado. Enquanto o túnel estiver aberto, qualquer pessoa
+alcança a API, mas sem login ou `X-API-Key` só vê os exercícios públicos.
 
 ### Montando à mão
 
@@ -110,7 +149,7 @@ No fim do fluxo, um nó **HTTP Request**:
 
 ```json
 {
-  "exercicio_id": 1,
+  "exercicio_id": "8daf1527-fd80-4df1-9ae6-6badbcb23577",
   "modelo": "gpt-5-mini",
   "observacao": "prompt v3, temperatura 0",
   "resposta_llm": { "...": "resposta bruta do LLM" },
@@ -124,7 +163,9 @@ No fim do fluxo, um nó **HTTP Request**:
 }
 ```
 
-- Se `API_KEY` estiver definida no `.env`, adicione o header `X-API-Key`.
+- Header `X-API-Key` com o valor de `API_KEY` do `.env`. Ele é necessário em **todos**
+  os nós HTTP que chamam a API, inclusive os `GET` (sem ele, o n8n só enxerga os
+  exercícios públicos e não acharia o exercício pelo título).
 
 Os grupos também podem vir no formato que o LLM devolve, sem conversão:
 `rotulo` no lugar de `nome`, `codigos` no lugar de `submissoes`, e o campo opcional
@@ -168,9 +209,11 @@ dois agrupamentos. O cálculo bate com o `adjusted_rand_score` do scikit-learn.
 
 ## Antes de colocar num servidor
 
-- Defina `API_KEY` para proteger as rotas de escrita.
-- As rotas de leitura são abertas: deixe o servidor acessível só à rede da equipe,
-  ou adicione login, porque são códigos de alunos.
+- Sirva por HTTPS e ligue `COOKIE_SEGURO=true` no `.env`, para o cookie de login só
+  trafegar em conexões seguras.
+- Sirva o site e a API no mesmo endereço (ex.: um proxy que repassa `/api` para a API).
+  O cookie é `SameSite=Lax`: com a API em outro domínio, o navegador não o envia.
+- Use uma `API_KEY` longa e aleatória (ex.: `python -c "import secrets; print(secrets.token_urlsafe(32))"`).
 - Use uma senha forte no `.env` (`POSTGRES_PASSWORD` e em `DATABASE_URL`). O Postgres
   só aplica a senha ao criar o volume; para trocar depois, use `ALTER USER` no banco
   ou recrie o volume (`docker compose down -v` apaga os dados).

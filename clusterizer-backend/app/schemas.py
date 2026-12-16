@@ -1,9 +1,8 @@
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
+from uuid import UUID
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
-
-# ---------- Exercícios ----------
 
 
 class ExercicioCriar(BaseModel):
@@ -11,16 +10,18 @@ class ExercicioCriar(BaseModel):
     enunciado: str | None = None
 
 
+class ExercicioAlterar(BaseModel):
+    publico: bool = Field(description="Público: qualquer pessoa com o link vê, sem login.")
+
+
 class ExercicioSaida(BaseModel):
-    id: int
+    id: UUID
     titulo: str
     enunciado: str | None
+    publico: bool
     criado_em: datetime
     n_submissoes: int
     n_agrupamentos: int
-
-
-# ---------- Submissões ----------
 
 
 class SubmissaoEntrada(BaseModel):
@@ -32,12 +33,12 @@ class SubmissaoEntrada(BaseModel):
 class SubmissaoResumo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
+    id: UUID
     identificador: str
 
 
 class SubmissaoSaida(SubmissaoResumo):
-    exercicio_id: int
+    exercicio_id: UUID
     codigo: str
     metadados: dict[str, Any] | None
 
@@ -47,12 +48,7 @@ class ImportacaoSaida(BaseModel):
     atualizadas: int
 
 
-# ---------- Agrupamentos ----------
-
-
 class GrupoEntrada(BaseModel):
-    """Aceita também o formato devolvido pelo LLM: `rotulo` e `codigos`."""
-
     nome: str = Field(
         min_length=1, max_length=200, validation_alias=AliasChoices("nome", "rotulo")
     )
@@ -65,8 +61,6 @@ class GrupoEntrada(BaseModel):
 
 
 class DescricaoEntrada(BaseModel):
-    """Descrição de um código feita pela IA. Aceita `codigo_id` como identificador."""
-
     identificador: str = Field(
         min_length=1,
         max_length=100,
@@ -77,7 +71,6 @@ class DescricaoEntrada(BaseModel):
 
 
 def _achatar_descricoes(valor: Any) -> Any:
-    """Aceita a saída do LLM como vem: `[{"data": [...]}, ...]` ou `{"data": [...]}`."""
     if isinstance(valor, dict):
         valor = [valor]
     if not isinstance(valor, list):
@@ -98,7 +91,7 @@ class DescricoesEntrada(BaseModel):
 
 
 class AgrupamentoCriar(BaseModel):
-    exercicio_id: int
+    exercicio_id: UUID
     modelo: str = Field(min_length=1, max_length=100, examples=["gpt-5-mini"])
     observacao: str | None = Field(
         default=None, description="Ex.: versão do prompt, temperatura."
@@ -116,7 +109,7 @@ class AgrupamentoCriar(BaseModel):
 
 
 class GrupoSaida(BaseModel):
-    id: int
+    id: UUID
     nome: str
     descricao: str | None
     atende_ao_enunciado: bool | None
@@ -124,15 +117,15 @@ class GrupoSaida(BaseModel):
 
 
 class DescricaoSaida(BaseModel):
-    submissao_id: int
+    submissao_id: UUID
     identificador: str
     descricao: str
     atende_ao_enunciado: bool | None
 
 
 class AgrupamentoResumo(BaseModel):
-    id: int
-    exercicio_id: int
+    id: UUID
+    exercicio_id: UUID
     modelo: str
     observacao: str | None
     criado_em: datetime
@@ -142,9 +135,10 @@ class AgrupamentoResumo(BaseModel):
 
 
 class AgrupamentoDetalhe(BaseModel):
-    id: int
-    exercicio_id: int
+    id: UUID
+    exercicio_id: UUID
     exercicio_titulo: str
+    exercicio_enunciado: str | None
     modelo: str
     observacao: str | None
     criado_em: datetime
@@ -159,16 +153,13 @@ class AgrupamentoDetalhe(BaseModel):
     )
 
 
-# ---------- Comparação ----------
-
-
 class GrupoNome(BaseModel):
-    id: int
+    id: UUID
     nome: str
 
 
 class LadoComparacao(BaseModel):
-    id: int
+    id: UUID
     modelo: str
     criado_em: datetime
     grupos: list[GrupoNome]
@@ -186,3 +177,42 @@ class ComparacaoSaida(BaseModel):
     n_comparadas: int = Field(
         description="Submissões presentes em exatamente um grupo nos dois agrupamentos."
     )
+
+
+_EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+Senha = Annotated[str, Field(min_length=8, max_length=200)]
+
+
+class Login(BaseModel):
+    email: str = Field(max_length=254)
+    senha: str = Field(max_length=200)
+
+
+class TrocaSenha(BaseModel):
+    senha_atual: str = Field(max_length=200)
+    senha_nova: Senha
+
+
+class UsuarioSaida(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    nome: str
+    admin: bool
+    ativo: bool
+    criado_em: datetime
+
+
+class UsuarioCriar(BaseModel):
+    email: str = Field(max_length=254, pattern=_EMAIL)
+    nome: str = Field(min_length=1, max_length=200)
+    senha: Senha
+    admin: bool = False
+
+
+class UsuarioAlterar(BaseModel):
+    nome: str | None = Field(default=None, min_length=1, max_length=200)
+    admin: bool | None = None
+    ativo: bool | None = None
+    senha: Senha | None = None

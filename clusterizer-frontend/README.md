@@ -20,13 +20,10 @@ Em desenvolvimento, o Vite repassa `/api/...` para `localhost:8000`
 
 - **Exercícios** (`/`): lista com nº de submissões e de agrupamentos; botão
   **Novo exercício**.
-- **Exercício** (`/exercicios/:id`): enunciado e agrupamentos recebidos. Marque
-  dois para comparar. O botão **Importar códigos / agrupamento** abre a importação.
+- **Exercício** (`/exercicios/:id`): enunciado e agrupamentos recebidos. O botão **Importar códigos / agrupamento** abre a importação.
 - **Agrupamento** (`/agrupamentos/:id`): gráfico do tamanho dos grupos (clique numa
   barra), descrição de cada grupo, código de cada submissão com destaque de sintaxe,
   avisos de submissões fora de grupos ou repetidas e a resposta bruta do LLM.
-- **Comparação** (`/comparar?a=1&b=2`): ARI e mapa de calor "grupos de A × grupos
-  de B", mostrando para onde foram as submissões de cada grupo.
 
 ## Importação
 
@@ -46,8 +43,14 @@ Os códigos citados no agrupamento precisam existir no exercício (já cadastrad
 escolhidos no passo 1); a prévia lista os que faltam. A leitura dos arquivos é feita
 no navegador (`src/importacao.ts`).
 
-Se a API tiver `API_KEY`, defina `VITE_API_KEY` no `.env` do front. Isso deixa a
-chave visível no JavaScript publicado, então use só em rede interna.
+## Login
+
+O site usa o login da API (cookie de sessão; ver o README do backend). Sem login,
+aparecem só os exercícios públicos, para leitura. Logado, aparecem todos, junto com
+as ações de criar, importar e tornar público ou privado. Admins também veem a página
+"Usuários". O estado do login fica em `src/autenticacao.tsx`.
+
+Não coloque a `API_KEY` da API no front: ela é só para máquinas, como o n8n.
 
 ## Estrutura
 
@@ -55,11 +58,11 @@ chave visível no JavaScript publicado, então use só em rede interna.
 src/
   tipos.ts               tipos das respostas da API (espelham clusterizer-backend/app/schemas.py)
   api.ts                 fetch + hook useBusca + formatação de data
+  autenticacao.tsx       quem está logado (contexto) + entrar / sair
   importacao.ts          leitura de JSON / CSV / XLSX e dos arquivos de código
   components/
-    Campos.tsx           campos de formulário (Radix Label/Checkbox, para React Hook Form)
+    Campos.tsx           campos de formulário (Radix Label, para React Hook Form)
     Importacao.tsx       painel de importação com prévia
-    Grafico.tsx          wrapper do ECharts
     CodigoFonte.tsx      código com highlight.js (C, C++, Java, Python)
     Estado.tsx           "carregando…" / mensagem de erro
   pages/                 uma página por rota

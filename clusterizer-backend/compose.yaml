@@ -1,7 +1,7 @@
-# Credenciais lidas do .env (o Docker Compose carrega o .env desta pasta sozinho).
 services:
   postgres:
     image: postgres:16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?defina POSTGRES_USER no .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
@@ -13,3 +13,4 @@ services:
 
 volumes:
   dados_postgres:
+    name: agrupamentos-api_dados_postgres

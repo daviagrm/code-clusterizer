@@ -1,29 +1,49 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import inspect, text
+from sqlalchemy import Integer, inspect, text
 
 from .config import settings
 from .database import Base, engine
-from .routers import agrupamentos, exercicios
+from .routers import agrupamentos, autenticacao, exercicios, usuarios
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Cria as tabelas que ainda não existem. Se o modelo mudar depois,
-    # vale adotar o Alembic para migrações.
+    _migrar_ids_para_uuid()
     Base.metadata.create_all(engine)
     _adicionar_colunas_novas()
     yield
 
 
-def _adicionar_colunas_novas():
-    """create_all não altera tabelas existentes; adiciona aqui colunas criadas depois."""
-    colunas = {c["name"] for c in inspect(engine).get_columns("grupo")}
-    if "atende_ao_enunciado" not in colunas:
+MIGRACOES = Path(__file__).resolve().parent.parent / "migracoes"
+
+
+def _migrar_ids_para_uuid():
+    inspetor = inspect(engine)
+    if engine.dialect.name != "postgresql" or not inspetor.has_table("exercicio"):
+        return
+    tipo_id = next(c["type"] for c in inspetor.get_columns("exercicio") if c["name"] == "id")
+    if isinstance(tipo_id, Integer):
+        script = (MIGRACOES / "001_ids_uuid.sql").read_text(encoding="utf-8")
         with engine.begin() as conexao:
-            conexao.execute(text("ALTER TABLE grupo ADD COLUMN atende_ao_enunciado BOOLEAN"))
+            conexao.exec_driver_sql(script)
+
+
+COLUNAS_NOVAS = [
+    ("grupo", "atende_ao_enunciado", "BOOLEAN"),
+    ("exercicio", "publico", "BOOLEAN NOT NULL DEFAULT FALSE"),
+]
+
+
+def _adicionar_colunas_novas():
+    inspetor = inspect(engine)
+    for tabela, coluna, definicao in COLUNAS_NOVAS:
+        if coluna not in {c["name"] for c in inspetor.get_columns(tabela)}:
+            with engine.begin() as conexao:
+                conexao.execute(text(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {definicao}"))
 
 
 app = FastAPI(
@@ -36,10 +56,13 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
+app.include_router(autenticacao.router)
+app.include_router(usuarios.router)
 app.include_router(exercicios.router)
 app.include_router(agrupamentos.router)
 

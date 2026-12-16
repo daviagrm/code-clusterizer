@@ -1,31 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate'
 import type { DescricaoEntrada, GrupoEntrada, SubmissaoEntrada } from './tipos'
 
-/*
- * Leitura dos arquivos de importação, toda feita no navegador.
- *
- * Agrupamento → { grupos: [{ nome, descricao, atende_ao_enunciado, submissoes }],
- *                 modelo?, observacao?, resposta_llm }
- *
- * JSON: o formato devolvido pelo LLM ({"grupos": [{"rotulo", "descricao",
- *   "atende_ao_enunciado", "codigos"}]}), uma lista de grupos, ou o corpo completo
- *   de POST /api/agrupamentos (nome/submissoes, com modelo e observacao).
- *
- * Planilha (CSV ou XLSX, 1ª aba): primeira linha com os cabeçalhos. Colunas
- *   reconhecidas (sem diferenciar maiúsculas/acentos):
- *     grupo | rotulo | nome            → nome do grupo (obrigatória)
- *     codigo | codigos | submissao ... → identificador(es) (obrigatória)
- *     descricao                        → descrição do grupo
- *     atende_ao_enunciado | atende     → sim/não
- *   Pode ser uma linha por submissão (repetindo o grupo) ou uma linha por grupo com
- *   vários identificadores na mesma célula, separados por vírgula, ";" ou quebra de linha.
- *
- * Também é possível colar as células da planilha (ou o JSON) direto na página.
- *
- * Descrições → ver lerDescricoes.
- */
-
-/** Agrupamento lido de um arquivo ou de texto colado, pronto para a prévia. */
 export interface AgrupamentoLido {
   grupos: GrupoEntrada[]
   modelo: string | null
@@ -33,16 +8,13 @@ export interface AgrupamentoLido {
   resposta_llm: unknown
 }
 
-/** O que o usuário escolheu numa EntradaColavel: um arquivo ou um texto colado. */
 export interface Entrada {
   arquivo?: File
   texto?: string
 }
 
-/** Resultado de uma leitura que pode falhar: { dados } ou { erro }. */
 export type Leitura<T> = { dados: T; erro?: never } | { erro: string; dados?: never }
 
-/** Valor de uma célula de planilha. */
 type Celula = string | boolean
 
 type ObjetoJson = Record<string, unknown>
@@ -59,11 +31,6 @@ export async function lerAgrupamento(arquivo: File): Promise<AgrupamentoLido> {
   throw new Error('Formato não suportado. Use .json, .csv ou .xlsx (salve .xls como .xlsx).')
 }
 
-/**
- * Texto colado na página: células copiadas do Excel/Google Sheets/LibreOffice (chegam
- * separadas por tab, com a linha de cabeçalho), um CSV ou um JSON — este pode vir
- * dentro de um bloco ```json``` ou com texto em volta (como na resposta de um LLM).
- */
 export function lerAgrupamentoColado(texto: string): AgrupamentoLido {
   const conteudo = texto.replace(/^﻿/, '').trim()
   if (!conteudo) throw new Error('Nada foi colado.')
@@ -72,7 +39,6 @@ export function lerAgrupamentoColado(texto: string): AgrupamentoLido {
   return deLinhas(lerCsv(conteudo))
 }
 
-/** Lê o agrupamento de { arquivo } ou { texto }: devolve { dados }, { erro } ou null. */
 export async function lerEntradaAgrupamento({
   arquivo,
   texto,
@@ -85,25 +51,16 @@ export async function lerEntradaAgrupamento({
   }
 }
 
-/** Trecho JSON do texto colado, ou null se o texto parecer uma planilha. */
 function extrairJson(texto: string): string | null {
   const bloco = texto.match(/```(?:json)?\s*\n?([\s\S]*?)```/i)
   if (bloco) return bloco[1].trim()
   if (texto.startsWith('{') || texto.startsWith('[')) return texto
-  // Células copiadas de planilha têm tab já na primeira linha.
   if (texto.split('\n', 1)[0].includes('\t')) return null
   const inicio = texto.search(/[{[]/)
   const fim = Math.max(texto.lastIndexOf('}'), texto.lastIndexOf(']'))
   return inicio >= 0 && fim > inicio ? texto.slice(inicio, fim + 1) : null
 }
 
-/**
- * Descrições individuais dos códigos feitas pela IA (base do agrupamento), em JSON:
- *   [{"data": [{"codigo_id", "descricao", "atende_ao_enunciado"}, ...]}, ...]
- * Aceita também {"data": [...]}, {"descricoes": [...]} ou a lista de itens direto, e
- * `identificador` no lugar de `codigo_id`. Devolve [{ identificador, descricao,
- * atende_ao_enunciado }], sem repetições (vale a última descrição de cada código).
- */
 export async function lerDescricoes(arquivo: File): Promise<DescricaoEntrada[]> {
   return deJsonDescricoes(await lerTexto(arquivo))
 }
@@ -120,7 +77,6 @@ export const EXEMPLO_DESCRICOES =
   '[{"data": [{"codigo_id": "4815_2879_4638.log", "descricao": "Implementa uma ABB ' +
   'manualmente...", "atende_ao_enunciado": true}]}]'
 
-/** Lê as descrições de { arquivo } ou { texto }: devolve { dados }, { erro } ou null. */
 export async function lerEntradaDescricoes({
   arquivo,
   texto,
@@ -167,14 +123,11 @@ function deJsonDescricoes(texto: string): DescricaoEntrada[] {
   return [...porId.values()]
 }
 
-/** Arquivos de código → submissões, usando o nome do arquivo como identificador. */
 export async function lerCodigos(arquivos: Iterable<File>): Promise<SubmissaoEntrada[]> {
   return Promise.all(
     [...arquivos].map(async (a) => ({ identificador: a.name, codigo: await lerTexto(a) })),
   )
 }
-
-// ---------- JSON ----------
 
 function deJson(texto: string): AgrupamentoLido {
   const dados = analisarJson(texto)
@@ -205,7 +158,6 @@ function deJson(texto: string): AgrupamentoLido {
     grupos,
     modelo: limpar(raiz?.modelo) || null,
     observacao: limpar(raiz?.observacao) || null,
-    // Guarda o arquivo original como resposta bruta do LLM (ou a que já vier nele).
     resposta_llm: raiz?.resposta_llm ?? dados,
   }
 }
@@ -218,14 +170,11 @@ function analisarJson(texto: string): unknown {
   }
 }
 
-/** O valor como objeto JSON (sem ser lista), ou undefined. */
 function objeto(valor: unknown): ObjetoJson | undefined {
   return typeof valor === 'object' && valor !== null && !Array.isArray(valor)
     ? (valor as ObjetoJson)
     : undefined
 }
-
-// ---------- planilhas ----------
 
 const COLUNAS = {
   nome: ['grupo', 'rotulo', 'nome', 'nome_grupo', 'nome_do_grupo', 'estrategia'],
@@ -276,7 +225,6 @@ function deLinhas(linhas: Celula[][]): AgrupamentoLido {
   return { grupos: [...porNome.values()], modelo: null, observacao: null, resposta_llm: null }
 }
 
-/** CSV com aspas; detecta o separador (";" do Excel em português, "," ou tab). */
 function lerCsv(texto: string): string[][] {
   const primeira = texto.slice(0, texto.indexOf('\n') >>> 0)
   const separador = [';', ',', '\t'].reduce((a, b) =>
@@ -310,7 +258,6 @@ function lerCsv(texto: string): string[][] {
   return linhas
 }
 
-/** Lê a 1ª aba de um .xlsx (um zip de XMLs) como lista de linhas. */
 function lerXlsx(bytes: Uint8Array): Celula[][] {
   let arquivos: Record<string, Uint8Array>
   try {
@@ -327,7 +274,6 @@ function lerXlsx(bytes: Uint8Array): Celula[][] {
   const filhos = (no: Document | Element, nome: string): Element[] =>
     [...no.getElementsByTagName('*')].filter((e) => e.localName === nome)
 
-  // Caminho da 1ª aba: workbook.xml → relacionamento → arquivo da planilha.
   let caminhoAba = 'xl/worksheets/sheet1.xml'
   const livro = xml('xl/workbook.xml')
   const rels = xml('xl/_rels/workbook.xml.rels')
@@ -367,7 +313,6 @@ function lerXlsx(bytes: Uint8Array): Celula[][] {
   return linhas
 }
 
-/** "C12" → 2 (null se a referência não começar por letras). */
 function indiceColuna(ref: string): number | null {
   const letras = ref.match(/^[A-Z]+/i)?.[0]
   if (!letras) return null
@@ -376,9 +321,6 @@ function indiceColuna(ref: string): number | null {
   return n - 1
 }
 
-// ---------- utilitários ----------
-
-/** Texto em UTF-8; se não for UTF-8 válido, lê como Windows-1252 (comum em arquivos antigos). */
 async function lerTexto(arquivo: Blob): Promise<string> {
   const bytes = await arquivo.arrayBuffer()
   try {

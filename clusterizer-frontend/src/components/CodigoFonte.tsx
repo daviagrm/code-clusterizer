@@ -13,11 +13,9 @@ hljs.registerLanguage('python', python)
 
 interface Props {
   codigo: string
-  /** Opcional: sem ela (ou se não for reconhecida), a linguagem é detectada. */
   linguagem?: string
 }
 
-/** Código com destaque de sintaxe. `linguagem` é opcional (senão, detecta). */
 export default function CodigoFonte({ codigo, linguagem }: Props) {
   const html = useMemo(() => {
     if (linguagem && hljs.getLanguage(linguagem)) {
@@ -27,7 +25,7 @@ export default function CodigoFonte({ codigo, linguagem }: Props) {
   }, [codigo, linguagem])
 
   return (
-    <pre className="codigo">
+    <pre className="m-0 max-h-[520px] overflow-auto rounded-md border border-borda text-[0.85rem]">
       <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
     </pre>
   )

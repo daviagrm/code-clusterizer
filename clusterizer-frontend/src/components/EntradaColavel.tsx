@@ -7,16 +7,13 @@ interface Props {
   rotulo: string
   placeholder: string
   aoEscolher: (entrada: Entrada) => void
-  /** Erro de leitura ou de validação, mostrado abaixo da caixa de texto. */
   erro?: string
 }
 
-/**
- * Escolha de arquivo ou caixa para colar texto. Vale a última origem usada:
- * escolher um arquivo limpa o texto colado e colar texto limpa o arquivo escolhido.
- * `aoEscolher` recebe { arquivo } ou { texto } (texto vazio = nada escolhido).
- * Nos formulários, use dentro de um <Controller> do React Hook Form.
- */
+const FILE_BOTAO =
+  'file:mr-2 file:cursor-pointer file:rounded-md file:border file:border-destaque ' +
+  'file:bg-superficie file:px-[0.9rem] file:py-[0.4rem] file:text-destaque'
+
 export default function EntradaColavel({ accept, rotulo, placeholder, aoEscolher, erro }: Props) {
   const [colado, setColado] = useState('')
   const entradaArquivo = useRef<HTMLInputElement>(null)
@@ -38,11 +35,13 @@ export default function EntradaColavel({ accept, rotulo, placeholder, aoEscolher
         ref={entradaArquivo}
         type="file"
         accept={accept}
+        className={FILE_BOTAO}
         aria-label="Escolher arquivo"
         onChange={(e) => escolherArquivo(e.target.files?.[0])}
       />
       <CampoAreaTexto
-        className="area-colar"
+        className="mt-[0.8rem]"
+        classeControle="resize-y overflow-x-auto font-mono text-[0.85rem] whitespace-pre [tab-size:12]"
         rotulo={rotulo}
         erro={erro}
         value={colado}

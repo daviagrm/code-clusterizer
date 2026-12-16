@@ -1,9 +1,24 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { formatarData, useBusca } from '../api'
-import { CaixaSelecao } from '../components/Campos'
+import { buscar, formatarData, textoDoErro, useBusca } from '../api'
+import { useAutenticacao } from '../autenticacao'
 import Estado from '../components/Estado'
 import Importacao from '../components/Importacao'
+import {
+  aviso,
+  botao,
+  botaoLink,
+  botaoSecundario,
+  cabecalhoSecao,
+  cx,
+  Tabela,
+  Td,
+  textoErro,
+  textoLivre,
+  Th,
+  trilha,
+  vazio,
+} from '../components/ui'
 import type {
   Agrupamento,
   AgrupamentoResumo,
@@ -15,7 +30,7 @@ export default function Exercicio() {
   const navegar = useNavigate()
   const exercicio = useBusca<TipoExercicio>(`/exercicios/${id}`)
   const agrupamentos = useBusca<AgrupamentoResumo[]>(`/exercicios/${id}/agrupamentos`)
-  const [selecionados, setSelecionados] = useState<number[]>([])
+  const { usuario } = useAutenticacao()
   const [importando, setImportando] = useState(false)
 
   const aoImportar = (criado: Agrupamento | null) => {
@@ -25,28 +40,22 @@ export default function Exercicio() {
     agrupamentos.recarregar()
   }
 
-  const alternar = (agrId: number) =>
-    setSelecionados((atual) =>
-      atual.includes(agrId)
-        ? atual.filter((x) => x !== agrId)
-        : [...atual, agrId].slice(-2), // no máximo dois
-    )
-
   if (!exercicio.dados) return <Estado erro={exercicio.erro} carregando={exercicio.carregando} />
   const ex = exercicio.dados
   const lista = agrupamentos.dados
 
   return (
     <>
-      <nav className="trilha">
+      <nav className={trilha}>
         <Link to="/">Exercícios</Link> / <span>{ex.titulo}</span>
       </nav>
       <h1>{ex.titulo}</h1>
-      {ex.enunciado && <p className="enunciado">{ex.enunciado}</p>}
-      <div className="cabecalho-secao">
-        <p className="meta">{ex.n_submissoes} submissões</p>
-        {!importando && (
-          <button onClick={() => setImportando(true)}>Importar códigos / agrupamento</button>
+      {usuario && <Visibilidade exercicio={ex} aoMudar={exercicio.recarregar} />}
+      {ex.enunciado && <p className={cx(textoLivre, 'my-4')}>{ex.enunciado}</p>}
+      <div className={cx(cabecalhoSecao, 'mt-6')}>
+        <p className="m-0 text-secundario">{ex.n_submissoes} submissões</p>
+        {usuario && !importando && (
+          <button className={botao} onClick={() => setImportando(true)}>Importar códigos / agrupamento</button>
         )}
       </div>
       {importando && (
@@ -57,61 +66,105 @@ export default function Exercicio() {
         />
       )}
 
-      <div className="cabecalho-secao">
-        <h2>Agrupamentos</h2>
-        <button
-          disabled={selecionados.length !== 2}
-          onClick={() => {
-            const [a, b] = [...selecionados].sort((x, y) => x - y) // mais antigo primeiro
-            navegar(`/comparar?a=${a}&b=${b}`)
-          }}
-        >
-          Comparar selecionados ({selecionados.length}/2)
-        </button>
-      </div>
+      <h2 className="mt-6">Agrupamentos</h2>
 
       <Estado erro={agrupamentos.erro} carregando={agrupamentos.carregando} />
       {lista?.length === 0 && (
-        <p className="vazio">Nenhum agrupamento recebido para este exercício.</p>
+        <p className={vazio}>Nenhum agrupamento recebido para este exercício.</p>
       )}
       {lista && lista.length > 0 && (
-        <table className="tabela">
+        <Tabela>
           <thead>
             <tr>
-              <th className="caixa"></th>
-              <th>Modelo</th>
-              <th>Observação</th>
-              <th>Data</th>
-              <th className="num">Grupos</th>
-              <th className="num">Agrupadas</th>
-              <th className="num">Descrições</th>
+              <Th>Modelo</Th>
+              <Th>Observação</Th>
+              <Th>Data</Th>
+              <Th num>Grupos</Th>
+              <Th num>Agrupadas</Th>
+              <Th num>Descrições</Th>
             </tr>
           </thead>
           <tbody>
             {lista.map((a) => (
               <tr key={a.id}>
-                <td className="caixa">
-                  <CaixaSelecao
-                    aria-label={`Selecionar ${a.modelo} para comparar`}
-                    checked={selecionados.includes(a.id)}
-                    onCheckedChange={() => alternar(a.id)}
-                  />
-                </td>
-                <td>
+                <Td>
                   <Link to={`/agrupamentos/${a.id}`}>{a.modelo}</Link>
-                </td>
-                <td className="secundario">{a.observacao ?? '—'}</td>
-                <td className="secundario">{formatarData(a.criado_em)}</td>
-                <td className="num">{a.n_grupos}</td>
-                <td className="num">
+                </Td>
+                <Td className="text-secundario">{a.observacao ?? '—'}</Td>
+                <Td className="text-secundario">{formatarData(a.criado_em)}</Td>
+                <Td num>{a.n_grupos}</Td>
+                <Td num>
                   {a.n_agrupadas}/{ex.n_submissoes}
-                </td>
-                <td className="num">{a.n_descricoes || '—'}</td>
+                </Td>
+                <Td num>{a.n_descricoes || '—'}</Td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </Tabela>
       )}
     </>
+  )
+}
+
+function Visibilidade({ exercicio, aoMudar }: { exercicio: TipoExercicio; aoMudar: () => void }) {
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [copiado, setCopiado] = useState(false)
+
+  async function mudar(publico: boolean) {
+    if (
+      publico &&
+      !window.confirm(
+        'Qualquer pessoa com o link vai poder ver o enunciado, os códigos dos alunos e os ' +
+          'agrupamentos deste exercício, sem login. Tornar público?',
+      )
+    )
+      return
+    setSalvando(true)
+    setErro(null)
+    try {
+      await buscar(`/exercicios/${exercicio.id}`, { metodo: 'PATCH', corpo: { publico } })
+      aoMudar()
+    } catch (e) {
+      setErro(textoDoErro(e))
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  async function copiarLink() {
+    await navigator.clipboard.writeText(window.location.href)
+    setCopiado(true)
+  }
+
+  if (!exercicio.publico)
+    return (
+      <>
+        <p className="my-4 text-secundario">
+          Privado: só quem entra no site vê.{' '}
+          <button className={botaoLink} disabled={salvando} onClick={() => mudar(true)}>
+            tornar público
+          </button>
+        </p>
+        {erro && <p className={textoErro}>{erro}</p>}
+      </>
+    )
+
+  return (
+    <div className={cx(aviso, 'flex flex-wrap items-center justify-between gap-3')}>
+      <span>
+        <strong>Público:</strong> qualquer pessoa com o link vê esta página e os agrupamentos,
+        sem login.
+      </span>
+      <span className="flex gap-2">
+        <button className={botaoSecundario} onClick={copiarLink}>
+          {copiado ? 'Link copiado' : 'Copiar link'}
+        </button>
+        <button className={botaoSecundario} disabled={salvando} onClick={() => mudar(false)}>
+          Tornar privado
+        </button>
+      </span>
+      {erro && <p className={cx(textoErro, 'basis-full')}>{erro}</p>}
+    </div>
   )
 }

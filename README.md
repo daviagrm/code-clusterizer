@@ -6,10 +6,13 @@ por estratégia de solução.
 | Pasta | O que é |
 |---|---|
 | [`clusterizer-backend/`](clusterizer-backend/) | API em FastAPI + PostgreSQL: exercícios, submissões, agrupamentos e comparação (ARI) |
-| [`clusterizer-frontend/`](clusterizer-frontend/) | Site em React + Vite para ver os agrupamentos, importar arquivos e comparar dois agrupamentos |
+| [`clusterizer-frontend/`](clusterizer-frontend/) | Site em React + Vite para ver os agrupamentos e importar arquivos |
 
 O agrupamento em si é feito fora daqui: o n8n (ou a importação no site) envia o
 resultado para a API, e o front lê da API.
+
+O site exige login, exceto nos exercícios marcados como públicos, que qualquer pessoa
+com o link vê, só para leitura. O n8n acessa com a `API_KEY` (veja o README do backend).
 
 ## Rodando tudo localmente
 
@@ -26,6 +29,7 @@ pip install -r requirements.txt
 cp .env.example .env             # defina a senha do Postgres (2 lugares)
 docker compose up -d
 uvicorn app.main:app --reload
+python -m app.criar_admin        # uma vez, em outro terminal: cria o primeiro admin
 ```
 
 Terminal 2, o site em http://localhost:5173:
