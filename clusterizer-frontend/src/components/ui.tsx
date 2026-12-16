@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
@@ -90,7 +90,7 @@ export function Selo({ atende }: { atende: boolean }) {
         atende ? 'bg-destaque-claro text-destaque' : 'bg-nao-fundo text-erro',
       )}
     >
-      {atende ? 'atende' : 'não atende'}
+      {atende ? 'atende ao enunciado' : 'não atende ao enunciado'}
     </span>
   )
 }
@@ -106,4 +106,25 @@ export function SeloPublico() {
 export function Atende({ valor }: { valor: boolean | null }) {
   if (valor == null) return <span className="text-secundario">—</span>
   return <Selo atende={valor} />
+}
+
+interface PropsMarcaPublico {
+  publico: boolean
+  desativado?: boolean
+  aoMudar: (publico: boolean) => void
+  children: ReactNode
+}
+
+export function MarcaPublico({ publico, desativado, aoMudar, children }: PropsMarcaPublico) {
+  return (
+    <label className="inline-flex cursor-pointer items-center gap-[0.4rem] text-[0.9rem] font-normal text-secundario">
+      <input
+        type="checkbox"
+        checked={publico}
+        disabled={desativado}
+        onChange={(e) => aoMudar(e.target.checked)}
+      />
+      {children}
+    </label>
+  )
 }

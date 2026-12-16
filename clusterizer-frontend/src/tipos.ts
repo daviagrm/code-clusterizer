@@ -20,6 +20,7 @@ export interface ExercicioCriar {
 export interface SubmissaoResumo {
   id: string
   identificador: string
+  codigo_publico: boolean
 }
 
 export interface Submissao extends SubmissaoResumo {
@@ -67,6 +68,7 @@ export interface Grupo {
   nome: string
   descricao: string | null
   atende_ao_enunciado: boolean | null
+  rotulo_publico: boolean
   submissoes: SubmissaoResumo[]
 }
 
@@ -84,6 +86,7 @@ export interface AgrupamentoResumo {
   observacao: string | null
   criado_em: string
   n_grupos: number
+  n_rotulos_publicos: number
   n_agrupadas: number
   n_descricoes: number
 }
@@ -93,6 +96,7 @@ export interface Agrupamento {
   exercicio_id: string
   exercicio_titulo: string
   exercicio_enunciado: string | null
+  exercicio_publico: boolean
   modelo: string
   observacao: string | null
   criado_em: string

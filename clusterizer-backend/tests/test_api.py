@@ -1,3 +1,4 @@
+import json
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -264,6 +265,93 @@ def test_exercicio_publico(cliente, anonimo):
 
     cliente.patch(f"/api/exercicios/{eid}", json={"publico": False})
     assert anonimo.get(f"/api/agrupamentos/{aid}").status_code == 404
+
+
+def test_rotulos_e_codigos_privados(cliente, anonimo):
+    eid = _preparar(cliente)
+    r = cliente.post(
+        "/api/agrupamentos",
+        json={
+            "exercicio_id": eid,
+            "modelo": "m",
+            "resposta_llm": {"segredo": "Usa recursão"},
+            "grupos": [
+                {"nome": "Usa recursão", "descricao": "chama a si mesma", "atende_ao_enunciado": True, "submissoes": ["S1"]},
+                {"nome": "Usa laço", "submissoes": ["S2", "S3"]},
+            ],
+            "descricoes": [
+                {"identificador": "S1", "descricao": "recursiva", "atende_ao_enunciado": True},
+                {"identificador": "S2", "descricao": "com for"},
+                {"identificador": "S3", "descricao": "com while"},
+            ],
+        },
+    )
+    det = r.json()
+    aid = det["id"]
+    g1, g2 = det["grupos"][0]["id"], det["grupos"][1]["id"]
+    s1, s2, s3 = (s["id"] for g in det["grupos"] for s in g["submissoes"])
+    assert all(g["rotulo_publico"] for g in det["grupos"])
+    assert all(s["codigo_publico"] for g in det["grupos"] for s in g["submissoes"])
+    cliente.patch(f"/api/exercicios/{eid}", json={"publico": True})
+    assert anonimo.patch(f"/api/grupos/{g1}", json={"rotulo_publico": False}).status_code == 401
+    assert anonimo.patch(f"/api/submissoes/{s1}", json={"codigo_publico": False}).status_code == 401
+
+    r = cliente.patch(f"/api/grupos/{g1}", json={"rotulo_publico": False})
+    assert r.status_code == 200 and r.json()["nome"] == "Usa recursão" and r.json()["rotulo_publico"] is False
+
+    visto = anonimo.get(f"/api/agrupamentos/{aid}").json()
+    assert "recurs" not in json.dumps(visto, ensure_ascii=False).lower()
+    assert [g["nome"] for g in visto["grupos"]] == ["Grupo 1", "Usa laço"]
+    assert visto["grupos"][0]["descricao"] is None and visto["grupos"][0]["atende_ao_enunciado"] is None
+    assert [len(g["submissoes"]) for g in visto["grupos"]] == [1, 2]
+    assert [d["identificador"] for d in visto["descricoes"]] == ["S2", "S3"]
+    assert visto["resposta_llm"] is None
+    comparacao = anonimo.get(f"/api/agrupamentos/comparar?a={aid}&b={aid}").json()
+    assert [g["nome"] for g in comparacao["a"]["grupos"]] == ["Grupo 1", "Usa laço"]
+    assert cliente.get(f"/api/agrupamentos/{aid}").json()["grupos"][0]["nome"] == "Usa recursão"
+    assert anonimo.get(f"/api/exercicios/{eid}/agrupamentos").json()[0]["n_rotulos_publicos"] == 1
+
+    cliente.patch(f"/api/grupos/{g1}", json={"rotulo_publico": True})
+    r = cliente.patch(f"/api/submissoes/{s2}", json={"codigo_publico": False})
+    assert r.status_code == 200 and r.json()["codigo_publico"] is False
+    assert anonimo.get(f"/api/submissoes/{s2}").status_code == 404
+    assert anonimo.get(f"/api/submissoes/{s3}").json()["codigo"]
+    assert cliente.get(f"/api/submissoes/{s2}").json()["codigo"]
+    visto = anonimo.get(f"/api/agrupamentos/{aid}").json()
+    assert "S2" not in json.dumps(visto) and s2 not in json.dumps(visto)
+    assert [[s["identificador"] for s in g["submissoes"]] for g in visto["grupos"]] == [["S1"], ["S3"]]
+    assert [s["identificador"] for s in visto["nao_agrupadas"]] == ["S4"]
+    assert [d["identificador"] for d in visto["descricoes"]] == ["S1", "S3"]
+    assert visto["resposta_llm"] is None
+    assert [s["identificador"] for s in anonimo.get(f"/api/exercicios/{eid}/submissoes").json()] == ["S1", "S3", "S4"]
+    assert anonimo.get(f"/api/exercicios/{eid}").json()["n_submissoes"] == 3
+    assert cliente.get(f"/api/exercicios/{eid}").json()["n_submissoes"] == 4
+    resumo = anonimo.get(f"/api/exercicios/{eid}/agrupamentos").json()[0]
+    assert (resumo["n_agrupadas"], resumo["n_descricoes"]) == (2, 2)
+    assert cliente.get(f"/api/agrupamentos/{aid}").json()["grupos"][1]["submissoes"][0]["identificador"] == "S2"
+
+    cliente.patch(f"/api/submissoes/{s1}", json={"codigo_publico": False})
+    visto = anonimo.get(f"/api/agrupamentos/{aid}").json()
+    assert [g["nome"] for g in visto["grupos"]] == ["Usa laço"]
+    assert anonimo.get(f"/api/exercicios/{eid}/agrupamentos").json()[0]["n_grupos"] == 1
+    comparacao = anonimo.get(f"/api/agrupamentos/comparar?a={aid}&b={aid}").json()
+    assert comparacao["matriz"] == [[1]] and comparacao["n_comparadas"] == 1
+
+    r = cliente.patch(f"/api/exercicios/{eid}/submissoes", json={"codigo_publico": False, "ids": [s1, s3]})
+    assert [s["codigo_publico"] for s in r.json()] == [False, False, False, True]
+    r = cliente.patch(f"/api/exercicios/{eid}/submissoes", json={"codigo_publico": True})
+    assert all(s["codigo_publico"] for s in r.json())
+
+    r = cliente.patch(f"/api/agrupamentos/{aid}", json={"rotulos_publicos": False})
+    assert not any(g["rotulo_publico"] for g in r.json()["grupos"])
+    assert [g["nome"] for g in anonimo.get(f"/api/agrupamentos/{aid}").json()["grupos"]] == ["Grupo 1", "Grupo 2"]
+    cliente.patch(f"/api/agrupamentos/{aid}", json={"rotulos_publicos": True})
+    assert anonimo.get(f"/api/agrupamentos/{aid}").json()["resposta_llm"] == {"segredo": "Usa recursão"}
+
+    outro = _preparar(cliente)
+    sid_outro = cliente.get(f"/api/exercicios/{outro}/submissoes").json()[0]["id"]
+    cliente.patch(f"/api/exercicios/{eid}/submissoes", json={"codigo_publico": False, "ids": [sid_outro]})
+    assert cliente.get(f"/api/submissoes/{sid_outro}").json()["codigo_publico"] is True
 
 
 def test_login_e_logout(cliente, anonimo):

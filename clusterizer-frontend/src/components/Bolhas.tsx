@@ -466,11 +466,11 @@ export default function Bolhas({
       >
         <li className="flex items-center gap-[0.35rem]">
           <span className="inline-block size-3.5 rounded-full border-2 border-bolha-borda bg-destaque-claro" />{' '}
-          atende
+          atende ao enunciado 
         </li>
         <li className="flex items-center gap-[0.35rem]">
           <span className="inline-block size-3.5 rounded-full border-2 border-nao-borda bg-nao-fundo" />{' '}
-          não atende
+          não atende ao enunciado
         </li>
       </ul>
     </div>

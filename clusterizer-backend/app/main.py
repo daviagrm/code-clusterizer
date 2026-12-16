@@ -36,6 +36,8 @@ def _migrar_ids_para_uuid():
 COLUNAS_NOVAS = [
     ("grupo", "atende_ao_enunciado", "BOOLEAN"),
     ("exercicio", "publico", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("submissao", "codigo_publico", "BOOLEAN NOT NULL DEFAULT TRUE"),
+    ("grupo", "rotulo_publico", "BOOLEAN NOT NULL DEFAULT TRUE"),
 ]
 
 

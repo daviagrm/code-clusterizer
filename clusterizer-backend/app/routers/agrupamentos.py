@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from ..deps import Acesso, AcessoAtual, Db, Escrita
 from ..models import Agrupamento, DescricaoSubmissao, Grupo, Submissao
 from ..schemas import (
+    AgrupamentoAlterar,
     AgrupamentoCriar,
     AgrupamentoDetalhe,
     AgrupamentoResumo,
@@ -16,6 +17,7 @@ from ..schemas import (
     DescricaoEntrada,
     DescricaoSaida,
     DescricoesEntrada,
+    GrupoAlterar,
     GrupoNome,
     GrupoSaida,
     LadoComparacao,
@@ -41,36 +43,83 @@ def _carregar(db: Db, agrupamento_id: UUID, acesso: Acesso) -> Agrupamento:
     return agrupamento
 
 
-def _contagem(agrupamento: Agrupamento) -> Counter:
-    return Counter(s.id for g in agrupamento.grupos for s in g.submissoes)
+GruposVisiveis = list[tuple[Grupo, list[Submissao]]]
 
 
-def _detalhe(db: Db, agrupamento: Agrupamento) -> AgrupamentoDetalhe:
-    contagem = _contagem(agrupamento)
+def _codigo_visivel(submissao: Submissao, acesso: Acesso) -> bool:
+    return acesso.total or submissao.codigo_publico
+
+
+def _grupos_visiveis(agrupamento: Agrupamento, acesso: Acesso) -> GruposVisiveis:
+    pares = [
+        (g, [s for s in g.submissoes if _codigo_visivel(s, acesso)])
+        for g in agrupamento.grupos
+    ]
+    return [(g, subs) for g, subs in pares if subs or acesso.total]
+
+
+def _contagem(grupos: GruposVisiveis) -> Counter:
+    return Counter(s.id for _, subs in grupos for s in subs)
+
+
+def _descricoes_visiveis(agrupamento: Agrupamento, acesso: Acesso) -> list[DescricaoSubmissao]:
+    if acesso.total:
+        return list(agrupamento.descricoes)
+    em_grupo_oculto = {
+        s.id for g in agrupamento.grupos if not g.rotulo_publico for s in g.submissoes
+    }
+    return [
+        d
+        for d in agrupamento.descricoes
+        if d.submissao.codigo_publico and d.submissao_id not in em_grupo_oculto
+    ]
+
+
+def _rotulo_oculto(grupo: Grupo, acesso: Acesso) -> bool:
+    return not acesso.total and not grupo.rotulo_publico
+
+
+def _nome_do_grupo(grupo: Grupo, indice: int, acesso: Acesso) -> str:
+    return f"Grupo {indice + 1}" if _rotulo_oculto(grupo, acesso) else grupo.nome
+
+
+def _grupo_saida(
+    grupo: Grupo, submissoes: list[Submissao], indice: int, acesso: Acesso
+) -> GrupoSaida:
+    oculto = _rotulo_oculto(grupo, acesso)
+    return GrupoSaida(
+        id=grupo.id,
+        nome=_nome_do_grupo(grupo, indice, acesso),
+        descricao=None if oculto else grupo.descricao,
+        atende_ao_enunciado=None if oculto else grupo.atende_ao_enunciado,
+        rotulo_publico=grupo.rotulo_publico,
+        submissoes=[SubmissaoResumo.model_validate(s) for s in submissoes],
+    )
+
+
+def _detalhe(db: Db, agrupamento: Agrupamento, acesso: Acesso) -> AgrupamentoDetalhe:
+    grupos = _grupos_visiveis(agrupamento, acesso)
+    contagem = _contagem(grupos)
     todas = db.scalars(
         select(Submissao)
         .where(Submissao.exercicio_id == agrupamento.exercicio_id)
         .order_by(Submissao.identificador)
     ).all()
+    visiveis = [s for s in todas if _codigo_visivel(s, acesso)]
+    esconder_resposta = not acesso.total and (
+        len(visiveis) < len(todas) or not all(g.rotulo_publico for g in agrupamento.grupos)
+    )
     return AgrupamentoDetalhe(
         id=agrupamento.id,
         exercicio_id=agrupamento.exercicio_id,
         exercicio_titulo=agrupamento.exercicio.titulo,
         exercicio_enunciado=agrupamento.exercicio.enunciado,
+        exercicio_publico=agrupamento.exercicio.publico,
         modelo=agrupamento.modelo,
         observacao=agrupamento.observacao,
         criado_em=agrupamento.criado_em,
-        resposta_llm=agrupamento.resposta_llm,
-        grupos=[
-            GrupoSaida(
-                id=g.id,
-                nome=g.nome,
-                descricao=g.descricao,
-                atende_ao_enunciado=g.atende_ao_enunciado,
-                submissoes=[SubmissaoResumo.model_validate(s) for s in g.submissoes],
-            )
-            for g in agrupamento.grupos
-        ],
+        resposta_llm=None if esconder_resposta else agrupamento.resposta_llm,
+        grupos=[_grupo_saida(g, subs, i, acesso) for i, (g, subs) in enumerate(grupos)],
         descricoes=sorted(
             (
                 DescricaoSaida(
@@ -79,15 +128,15 @@ def _detalhe(db: Db, agrupamento: Agrupamento) -> AgrupamentoDetalhe:
                     descricao=d.descricao,
                     atende_ao_enunciado=d.atende_ao_enunciado,
                 )
-                for d in agrupamento.descricoes
+                for d in _descricoes_visiveis(agrupamento, acesso)
             ),
             key=lambda d: d.identificador,
         ),
         nao_agrupadas=[
-            SubmissaoResumo.model_validate(s) for s in todas if contagem[s.id] == 0
+            SubmissaoResumo.model_validate(s) for s in visiveis if contagem[s.id] == 0
         ],
         duplicadas=[
-            SubmissaoResumo.model_validate(s) for s in todas if contagem[s.id] > 1
+            SubmissaoResumo.model_validate(s) for s in visiveis if contagem[s.id] > 1
         ],
     )
 
@@ -103,21 +152,25 @@ def listar_agrupamentos(exercicio_id: UUID, db: Db, acesso: AcessoAtual):
         .order_by(Agrupamento.criado_em.desc(), Agrupamento.id.desc())
         .options(
             selectinload(Agrupamento.grupos).selectinload(Grupo.submissoes),
-            selectinload(Agrupamento.descricoes),
+            selectinload(Agrupamento.descricoes).selectinload(DescricaoSubmissao.submissao),
         )
     ).all()
-    return [
-        AgrupamentoResumo(
+
+    def resumo(a: Agrupamento) -> AgrupamentoResumo:
+        grupos = _grupos_visiveis(a, acesso)
+        return AgrupamentoResumo(
             id=a.id,
             exercicio_id=a.exercicio_id,
             modelo=a.modelo,
             observacao=a.observacao,
             criado_em=a.criado_em,
-            n_grupos=len(a.grupos),
-            n_agrupadas=len(_contagem(a)),
-            n_descricoes=len(a.descricoes),
+            n_grupos=len(grupos),
+            n_rotulos_publicos=sum(g.rotulo_publico for g, _ in grupos),
+            n_agrupadas=len(_contagem(grupos)),
+            n_descricoes=len(_descricoes_visiveis(a, acesso)),
         )
-        for a in agrupamentos
+
+    return [resumo(a) for a in agrupamentos
     ]
 
 
@@ -169,7 +222,7 @@ def criar_agrupamento(dados: AgrupamentoCriar, db: Db, acesso: AcessoAtual):
     agrupamento.descricoes = _novas_descricoes(submissoes, dados.descricoes)
     db.add(agrupamento)
     db.commit()
-    return _detalhe(db, _carregar(db, agrupamento.id, acesso))
+    return _detalhe(db, _carregar(db, agrupamento.id, acesso), acesso)
 
 
 @router.put(
@@ -193,7 +246,7 @@ def substituir_descricoes(
     agrupamento.descricoes.extend(_novas_descricoes(submissoes, dados.descricoes))
     db.commit()
     db.expire_all()
-    return _detalhe(db, _carregar(db, agrupamento.id, acesso))
+    return _detalhe(db, _carregar(db, agrupamento.id, acesso), acesso)
 
 
 def _submissoes_por_identificador(db: Db, exercicio_id: UUID) -> dict[str, Submissao]:
@@ -243,29 +296,34 @@ def comparar_agrupamentos(
             "Só é possível comparar agrupamentos do mesmo exercício.",
         )
 
-    def rotulos(agr: Agrupamento) -> dict[UUID, int]:
-        contagem = _contagem(agr)
+    grupos_a, grupos_b = _grupos_visiveis(agr_a, acesso), _grupos_visiveis(agr_b, acesso)
+
+    def rotulos(grupos: GruposVisiveis) -> dict[UUID, int]:
+        contagem = _contagem(grupos)
         return {
             s.id: indice
-            for indice, g in enumerate(agr.grupos)
-            for s in g.submissoes
+            for indice, (_, subs) in enumerate(grupos)
+            for s in subs
             if contagem[s.id] == 1
         }
 
-    rot_a, rot_b = rotulos(agr_a), rotulos(agr_b)
-    matriz = matriz_contingencia(rot_a, rot_b, len(agr_a.grupos), len(agr_b.grupos))
+    rot_a, rot_b = rotulos(grupos_a), rotulos(grupos_b)
+    matriz = matriz_contingencia(rot_a, rot_b, len(grupos_a), len(grupos_b))
 
-    def lado(agr: Agrupamento) -> LadoComparacao:
+    def lado(agr: Agrupamento, grupos: GruposVisiveis) -> LadoComparacao:
         return LadoComparacao(
             id=agr.id,
             modelo=agr.modelo,
             criado_em=agr.criado_em,
-            grupos=[GrupoNome(id=g.id, nome=g.nome) for g in agr.grupos],
+            grupos=[
+                GrupoNome(id=g.id, nome=_nome_do_grupo(g, i, acesso))
+                for i, (g, _) in enumerate(grupos)
+            ],
         )
 
     return ComparacaoSaida(
-        a=lado(agr_a),
-        b=lado(agr_b),
+        a=lado(agr_a, grupos_a),
+        b=lado(agr_b, grupos_b),
         matriz=matriz,
         ari=adjusted_rand_index(matriz),
         n_comparadas=len(rot_a.keys() & rot_b.keys()),
@@ -274,7 +332,36 @@ def comparar_agrupamentos(
 
 @router.get("/agrupamentos/{agrupamento_id}", response_model=AgrupamentoDetalhe)
 def obter_agrupamento(agrupamento_id: UUID, db: Db, acesso: AcessoAtual):
-    return _detalhe(db, _carregar(db, agrupamento_id, acesso))
+    return _detalhe(db, _carregar(db, agrupamento_id, acesso), acesso)
+
+
+@router.patch(
+    "/agrupamentos/{agrupamento_id}",
+    response_model=AgrupamentoDetalhe,
+    dependencies=[Escrita],
+)
+def alterar_agrupamento(
+    agrupamento_id: UUID, dados: AgrupamentoAlterar, db: Db, acesso: AcessoAtual
+):
+    """Torna públicos (ou esconde) de uma vez os rótulos de todos os grupos."""
+    agrupamento = _carregar(db, agrupamento_id, acesso)
+    for grupo in agrupamento.grupos:
+        grupo.rotulo_publico = dados.rotulos_publicos
+    db.commit()
+    return _detalhe(db, agrupamento, acesso)
+
+
+@router.patch("/grupos/{grupo_id}", response_model=GrupoSaida, dependencies=[Escrita])
+def alterar_grupo(grupo_id: UUID, dados: GrupoAlterar, db: Db, acesso: AcessoAtual):
+    """Define se o rótulo deste grupo aparece para quem não está logado."""
+    grupo = db.get(Grupo, grupo_id)
+    if grupo is None or not acesso.pode_ver(grupo.agrupamento.exercicio):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Grupo não encontrado.")
+    grupo.rotulo_publico = dados.rotulo_publico
+    db.commit()
+    return _grupo_saida(
+        grupo, grupo.submissoes, grupo.agrupamento.grupos.index(grupo), acesso
+    )
 
 
 @router.delete(

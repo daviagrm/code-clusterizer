@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { Link, useParams } from 'react-router-dom'
-import { buscar, formatarData, textoDoErro, useBusca } from '../api'
+import { buscar, textoDoErro, useAlteracao, useBusca } from '../api'
 import { useAutenticacao } from '../autenticacao'
 import Bolhas from '../components/Bolhas'
 import CodigoFonte from '../components/CodigoFonte'
@@ -12,10 +12,10 @@ import {
   Atende,
   aviso,
   botao,
-  botaoLink,
   botaoSecundario,
   cx,
   dica,
+  MarcaPublico,
   textoErro,
   textoLivre,
   formulario,
@@ -37,6 +37,7 @@ export default function Agrupamento() {
   const { dados: agr, erro, carregando, recarregar } = useBusca<TipoAgrupamento>(
     `/agrupamentos/${id}`,
   )
+  const alteracao = useAlteracao()
   const [grupoSel, setGrupoSel] = useState(0)
   const [submissaoSel, setSubmissaoSel] = useState<string | null>(null)
   const [importandoDescricoes, setImportandoDescricoes] = useState(false)
@@ -66,7 +67,8 @@ export default function Agrupamento() {
   const submissaoAtual = grupo?.submissoes.some((s) => s.id === submissaoSel)
     ? submissaoSel
     : (grupo?.submissoes[0]?.id ?? null)
-  const totalAgrupadas = new Set(agr.grupos.flatMap((g) => g.submissoes.map((s) => s.id))).size
+  const submissao = grupo?.submissoes.find((s) => s.id === submissaoAtual)
+  const rotuloOculto = !usuario && grupo && !grupo.rotulo_publico
 
   return (
     <>
@@ -76,23 +78,7 @@ export default function Agrupamento() {
         <span>{agr.modelo}</span>
       </nav>
       <h1>{agr.modelo}</h1>
-      <p className="my-4 text-secundario">
-        {formatarData(agr.criado_em)} · {agr.grupos.length} grupos · {totalAgrupadas} submissões
-        agrupadas
-        {agr.observacao && <> · {agr.observacao}</>}
-        {' · '}
-        {agr.descricoes.length > 0
-          ? `${agr.descricoes.length} descrições da IA`
-          : 'sem descrições da IA'}
-        {usuario && !importandoDescricoes && (
-          <>
-            {' '}
-            <button className={botaoLink} onClick={() => setImportandoDescricoes(true)}>
-              {agr.descricoes.length > 0 ? 'substituir descrições' : 'importar descrições'}
-            </button>
-          </>
-        )}
-      </p>
+      {usuario && <VisibilidadeAgrupamento agrupamento={agr} aoMudar={recarregar} />}
 
       {importandoDescricoes && (
         <ImportarDescricoes
@@ -145,11 +131,31 @@ export default function Agrupamento() {
       <section className={painel}>
           {grupo && (
             <>
-              <h2>
-                Rótulo: {grupo.nome}{' '}
-                {grupo.atende_ao_enunciado != null && <Atende valor={grupo.atende_ao_enunciado} />}
-              </h2>
-              Descrição: {grupo.descricao && <p className="my-4">{grupo.descricao}</p>}
+              {rotuloOculto ? (
+                <h2>{grupo.nome}</h2>
+              ) : (
+                <>
+                  <h2>
+                    Rótulo: {grupo.nome}{' '}
+                    {grupo.atende_ao_enunciado != null && <Atende valor={grupo.atende_ao_enunciado} />}
+                    {usuario && (
+                      <>
+                        {' '}
+                        <MarcaPublico
+                          publico={grupo.rotulo_publico}
+                          desativado={alteracao.salvando}
+                          aoMudar={(publico) =>
+                            alteracao.alterar(`/grupos/${grupo.id}`, { rotulo_publico: publico }, recarregar)
+                          }
+                        >
+                          rótulo público
+                        </MarcaPublico>
+                      </>
+                    )}
+                  </h2>
+                  Descrição: {grupo.descricao && <p className="my-4">{grupo.descricao}</p>}
+                </>
+              )}
               <div className="mt-[0.6rem] mb-[0.8rem] flex flex-wrap gap-[0.4rem]">
 
                 <h2>Códigos: </h2>
@@ -162,12 +168,17 @@ export default function Agrupamento() {
                       s.id === submissaoAtual
                         ? 'bg-destaque text-white'
                         : 'bg-destaque-claro text-destaque',
+                      usuario && !s.codigo_publico && 'border-dashed border-secundario!',
                     )}
                     onClick={() => setSubmissaoSel(s.id)}
                     title={
-                      descricoes.get(s.id)?.atende_ao_enunciado === false
-                        ? 'A IA julgou que este código não atende ao enunciado'
-                        : undefined
+                      [
+                        usuario && !s.codigo_publico && 'Código privado: o público não vê',
+                        descricoes.get(s.id)?.atende_ao_enunciado === false &&
+                          'A IA julgou que este código não atende ao enunciado',
+                      ]
+                        .filter(Boolean)
+                        .join('. ') || undefined
                     }
                   >
                     {s.identificador}
@@ -175,6 +186,18 @@ export default function Agrupamento() {
                   </button>
                 ))}
               </div>
+              {alteracao.erro && <p className={textoErro}>{alteracao.erro}</p>}
+              {usuario && submissao && (
+                <MarcaPublico
+                  publico={submissao.codigo_publico}
+                  desativado={alteracao.salvando}
+                  aoMudar={(publico) =>
+                    alteracao.alterar(`/submissoes/${submissao.id}`, { codigo_publico: publico }, recarregar)
+                  }
+                >
+                  código de {submissao.identificador} público
+                </MarcaPublico>
+              )}
               {submissaoAtual ? (
                 <Submissao id={submissaoAtual} />
               ) : (
@@ -280,6 +303,69 @@ function ImportarDescricoes({
 }
 
 const contar = (n: number) => (n === 1 ? '1 submissão aparece' : `${n} submissões aparecem`)
+
+function VisibilidadeAgrupamento({
+  agrupamento,
+  aoMudar,
+}: {
+  agrupamento: TipoAgrupamento
+  aoMudar: () => void
+}) {
+  const { salvando, erro, alterar } = useAlteracao()
+  const grupos = agrupamento.grupos
+  const rotulosPublicos = grupos.filter((g) => g.rotulo_publico).length
+  const submissoes = [
+    ...new Map(grupos.flatMap((g) => g.submissoes).map((s) => [s.id, s])).values(),
+  ]
+  const codigosPublicos = submissoes.filter((s) => s.codigo_publico).length
+
+  const rotulos = (publico: boolean) =>
+    alterar(`/agrupamentos/${agrupamento.id}`, { rotulos_publicos: publico }, aoMudar)
+  const codigos = (publico: boolean) =>
+    alterar(
+      `/exercicios/${agrupamento.exercicio_id}/submissoes`,
+      { codigo_publico: publico, ids: submissoes.map((s) => s.id) },
+      aoMudar,
+    )
+
+  const linha = 'flex flex-wrap items-center gap-2'
+  return (
+    <section className={painel}>
+      <h2>O que o público vê</h2>
+      <p className={dica}>
+        {agrupamento.exercicio_publico
+          ? 'O exercício é público: quem abre o link sem login vê os grupos e os rótulos e códigos marcados como públicos.'
+          : 'O exercício é privado, então só quem entra no site vê este agrupamento. Estas escolhas passam a valer quando ele for público.'}{' '}
+        Marque cada rótulo e cada código no grupo, mais abaixo. Um código privado some por
+        completo para o público, em todos os agrupamentos do exercício; aqui ele aparece com
+        borda tracejada.
+      </p>
+      <p className={linha}>
+        <span className="min-w-[16rem]">
+          Rótulos públicos: {rotulosPublicos} de {grupos.length}
+        </span>
+        <button className={botaoSecundario} disabled={salvando} onClick={() => rotulos(true)}>
+          Mostrar todos
+        </button>
+        <button className={botaoSecundario} disabled={salvando} onClick={() => rotulos(false)}>
+          Esconder todos
+        </button>
+      </p>
+      <p className={linha}>
+        <span className="min-w-[16rem]">
+          Códigos públicos: {codigosPublicos} de {submissoes.length}
+        </span>
+        <button className={botaoSecundario} disabled={salvando} onClick={() => codigos(true)}>
+          Mostrar todos
+        </button>
+        <button className={botaoSecundario} disabled={salvando} onClick={() => codigos(false)}>
+          Esconder todos
+        </button>
+      </p>
+      {erro && <p className={textoErro}>{erro}</p>}
+    </section>
+  )
+}
 
 function Submissao({ id }: { id: string }) {
   const { dados, erro, carregando } = useBusca<TipoSubmissao>(`/submissoes/${id}`)

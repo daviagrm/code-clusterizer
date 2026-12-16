@@ -85,6 +85,24 @@ export interface ResultadoBusca<T> extends EstadoBusca<T> {
   recarregar: () => void
 }
 
+export function useAlteracao() {
+  const [salvando, setSalvando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const alterar = useCallback(async (caminho: string, corpo: unknown, depois: () => void) => {
+    setSalvando(true)
+    setErro(null)
+    try {
+      await buscar(caminho, { metodo: 'PATCH', corpo })
+      depois()
+    } catch (e) {
+      setErro(textoDoErro(e))
+    } finally {
+      setSalvando(false)
+    }
+  }, [])
+  return { salvando, erro, alterar }
+}
+
 export function useBusca<T>(caminho: string | null): ResultadoBusca<T> {
   const [estado, setEstado] = useState<EstadoBusca<T>>({
     dados: null,

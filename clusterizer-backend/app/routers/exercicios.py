@@ -6,10 +6,12 @@ from sqlalchemy import func, select
 from ..deps import Acesso, AcessoAtual, Db, Escrita
 from ..models import Agrupamento, Exercicio, Submissao
 from ..schemas import (
+    CodigosAlterar,
     ExercicioAlterar,
     ExercicioCriar,
     ExercicioSaida,
     ImportacaoSaida,
+    SubmissaoAlterar,
     SubmissaoEntrada,
     SubmissaoResumo,
     SubmissaoSaida,
@@ -18,12 +20,11 @@ from ..schemas import (
 router = APIRouter(prefix="/api", tags=["exercícios e submissões"])
 
 
-def _consulta_exercicios():
-    n_sub = (
-        select(func.count(Submissao.id))
-        .where(Submissao.exercicio_id == Exercicio.id)
-        .scalar_subquery()
-    )
+def _consulta_exercicios(acesso: Acesso):
+    n_sub = select(func.count(Submissao.id)).where(Submissao.exercicio_id == Exercicio.id)
+    if not acesso.total:
+        n_sub = n_sub.where(Submissao.codigo_publico.is_(True))
+    n_sub = n_sub.scalar_subquery()
     n_agr = (
         select(func.count(Agrupamento.id))
         .where(Agrupamento.exercicio_id == Exercicio.id)
@@ -57,7 +58,7 @@ def buscar_exercicio(db: Db, exercicio_id: UUID, acesso: Acesso) -> Exercicio:
 @router.get("/exercicios", response_model=list[ExercicioSaida])
 def listar_exercicios(db: Db, acesso: AcessoAtual):
     """Sem login, lista só os exercícios públicos."""
-    consulta = _consulta_exercicios()
+    consulta = _consulta_exercicios(acesso)
     if not acesso.total:
         consulta = consulta.where(Exercicio.publico.is_(True))
     return [_saida(*linha) for linha in db.execute(consulta).all()]
@@ -66,7 +67,7 @@ def listar_exercicios(db: Db, acesso: AcessoAtual):
 @router.get("/exercicios/{exercicio_id}", response_model=ExercicioSaida)
 def obter_exercicio(exercicio_id: UUID, db: Db, acesso: AcessoAtual):
     linha = db.execute(
-        _consulta_exercicios().where(Exercicio.id == exercicio_id)
+        _consulta_exercicios(acesso).where(Exercicio.id == exercicio_id)
     ).first()
     exigir_visivel(linha[0] if linha else None, acesso)
     return _saida(*linha)
@@ -112,11 +113,10 @@ def remover_exercicio(exercicio_id: UUID, db: Db, acesso: AcessoAtual):
 )
 def listar_submissoes(exercicio_id: UUID, db: Db, acesso: AcessoAtual):
     buscar_exercicio(db, exercicio_id, acesso)
-    return db.scalars(
-        select(Submissao)
-        .where(Submissao.exercicio_id == exercicio_id)
-        .order_by(Submissao.identificador)
-    ).all()
+    consulta = select(Submissao).where(Submissao.exercicio_id == exercicio_id)
+    if not acesso.total:
+        consulta = consulta.where(Submissao.codigo_publico.is_(True))
+    return db.scalars(consulta.order_by(Submissao.identificador)).all()
 
 
 @router.post(
@@ -154,6 +154,44 @@ def importar_submissoes(
 @router.get("/submissoes/{submissao_id}", response_model=SubmissaoSaida)
 def obter_submissao(submissao_id: UUID, db: Db, acesso: AcessoAtual):
     submissao = db.get(Submissao, submissao_id)
-    if submissao is None or not acesso.pode_ver(submissao.exercicio):
+    if (
+        submissao is None
+        or not acesso.pode_ver(submissao.exercicio)
+        or not (acesso.total or submissao.codigo_publico)
+    ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Submissão não encontrada.")
     return submissao
+
+
+@router.patch(
+    "/submissoes/{submissao_id}", response_model=SubmissaoSaida, dependencies=[Escrita]
+)
+def alterar_submissao(submissao_id: UUID, dados: SubmissaoAlterar, db: Db, acesso: AcessoAtual):
+    """Define se o código desta submissão aparece para quem não está logado."""
+    submissao = db.get(Submissao, submissao_id)
+    if submissao is None or not acesso.pode_ver(submissao.exercicio):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Submissão não encontrada.")
+    submissao.codigo_publico = dados.codigo_publico
+    db.commit()
+    return submissao
+
+
+@router.patch(
+    "/exercicios/{exercicio_id}/submissoes",
+    response_model=list[SubmissaoResumo],
+    dependencies=[Escrita],
+)
+def alterar_codigos(exercicio_id: UUID, dados: CodigosAlterar, db: Db, acesso: AcessoAtual):
+    """Torna públicos (ou esconde) os códigos de várias submissões do exercício de uma vez."""
+    buscar_exercicio(db, exercicio_id, acesso)
+    consulta = select(Submissao).where(Submissao.exercicio_id == exercicio_id)
+    if dados.ids is not None:
+        consulta = consulta.where(Submissao.id.in_(dados.ids))
+    for submissao in db.scalars(consulta):
+        submissao.codigo_publico = dados.codigo_publico
+    db.commit()
+    return db.scalars(
+        select(Submissao)
+        .where(Submissao.exercicio_id == exercicio_id)
+        .order_by(Submissao.identificador)
+    ).all()

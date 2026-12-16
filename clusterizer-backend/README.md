@@ -70,6 +70,17 @@ sessao           (id, usuario_id, token_hash, criada_em, expira_em)
   404, como se não existissem. Logado, vê tudo e pode criar, importar e apagar.
   Qualquer usuário logado torna um exercício público ou privado
   (`PATCH /api/exercicios/{id}` com `{"publico": true}`, ou pela página dele no site).
+- **Cada rótulo e cada código.** Num exercício público, dá para esconder do público
+  o rótulo de cada grupo (`PATCH /api/grupos/{id}` com `{"rotulo_publico": false}`):
+  o grupo aparece como "Grupo N", sem descrição nem avaliação. Também dá para esconder
+  cada submissão (`PATCH /api/submissoes/{id}` com `{"codigo_publico": false}`): ela
+  some por completo para o público, em todos os agrupamentos do exercício (listas,
+  grupos, avisos, contagens e comparação), como se não existisse. Um grupo que fica
+  sem nenhuma submissão visível também some. A descrição individual da IA só
+  aparece se o código for público e o rótulo do grupo dele também. A resposta bruta
+  do LLM só aparece se todos os rótulos e todos os códigos forem públicos, porque ela
+  cita os nomes e os identificadores. Tudo começa público e pode ser marcado no site,
+  nas páginas do exercício e do agrupamento.
 - **Contas.** Não há cadastro aberto: o primeiro admin é criado no terminal com
   `python -m app.criar_admin` e depois os admins cadastram os outros no site
   (página "Usuários"). O mesmo comando, com um e-mail que já existe, redefine a
@@ -94,10 +105,14 @@ sessao           (id, usuario_id, token_hash, criada_em, expira_em)
 | PATCH | `/api/exercicios/{id}` | torna público ou privado (`{"publico": true}`) |
 | GET | `/api/exercicios/{id}/submissoes` | lista submissões |
 | POST | `/api/exercicios/{id}/submissoes` | importa submissões em lote (atualiza se o identificador já existir) |
-| GET | `/api/submissoes/{id}` | submissão com o código |
+| GET | `/api/submissoes/{id}` | submissão com o código (sem login, 404 se o código for privado) |
+| PATCH | `/api/submissoes/{id}` | código público ou não (`{"codigo_publico": false}`) |
+| PATCH | `/api/exercicios/{id}/submissoes` | vários códigos de uma vez (`{"codigo_publico": false, "ids": [...]}`; sem `ids`, todos) |
 | GET | `/api/exercicios/{id}/agrupamentos` | agrupamentos do exercício |
 | POST | `/api/agrupamentos` | recebe um agrupamento (n8n) |
 | GET/DELETE | `/api/agrupamentos/{id}` | detalhe com grupos, descrições e avisos / remove |
+| PATCH | `/api/agrupamentos/{id}` | todos os rótulos do agrupamento públicos ou não (`{"rotulos_publicos": false}`) |
+| PATCH | `/api/grupos/{id}` | rótulo do grupo público ou não (`{"rotulo_publico": false}`) |
 | PUT | `/api/agrupamentos/{id}/descricoes` | guarda as descrições da IA (substitui as anteriores) |
 | GET | `/api/agrupamentos/comparar?a=1&b=2` | matriz de contingência + ARI |
 | POST | `/api/auth/login` | entra (`{"email", "senha"}`) e recebe o cookie de sessão |

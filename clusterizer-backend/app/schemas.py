@@ -35,6 +35,18 @@ class SubmissaoResumo(BaseModel):
 
     id: UUID
     identificador: str
+    codigo_publico: bool
+
+
+class SubmissaoAlterar(BaseModel):
+    codigo_publico: bool = Field(description="Sem login, mostra o código desta submissão.")
+
+
+class CodigosAlterar(BaseModel):
+    codigo_publico: bool = Field(description="Sem login, mostra o código das submissões.")
+    ids: list[UUID] | None = Field(
+        None, description="Submissões a alterar. Sem a lista, altera todas as do exercício."
+    )
 
 
 class SubmissaoSaida(SubmissaoResumo):
@@ -113,6 +125,7 @@ class GrupoSaida(BaseModel):
     nome: str
     descricao: str | None
     atende_ao_enunciado: bool | None
+    rotulo_publico: bool
     submissoes: list[SubmissaoResumo]
 
 
@@ -123,6 +136,18 @@ class DescricaoSaida(BaseModel):
     atende_ao_enunciado: bool | None
 
 
+class GrupoAlterar(BaseModel):
+    rotulo_publico: bool = Field(
+        description="Sem login, mostra o nome, a descrição e a avaliação deste grupo."
+    )
+
+
+class AgrupamentoAlterar(BaseModel):
+    rotulos_publicos: bool = Field(
+        description="Torna públicos (ou esconde) os rótulos de todos os grupos do agrupamento."
+    )
+
+
 class AgrupamentoResumo(BaseModel):
     id: UUID
     exercicio_id: UUID
@@ -130,6 +155,7 @@ class AgrupamentoResumo(BaseModel):
     observacao: str | None
     criado_em: datetime
     n_grupos: int
+    n_rotulos_publicos: int
     n_agrupadas: int
     n_descricoes: int
 
@@ -139,6 +165,7 @@ class AgrupamentoDetalhe(BaseModel):
     exercicio_id: UUID
     exercicio_titulo: str
     exercicio_enunciado: str | None
+    exercicio_publico: bool
     modelo: str
     observacao: str | None
     criado_em: datetime

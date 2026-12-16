@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { buscar, formatarData, textoDoErro, useBusca } from '../api'
+import { buscar, formatarData, textoDoErro, useAlteracao, useBusca } from '../api'
 import { useAutenticacao } from '../autenticacao'
 import Estado from '../components/Estado'
 import Importacao from '../components/Importacao'
@@ -11,6 +11,7 @@ import {
   botaoSecundario,
   cabecalhoSecao,
   cx,
+  MarcaPublico,
   Tabela,
   Td,
   textoErro,
@@ -23,6 +24,7 @@ import type {
   Agrupamento,
   AgrupamentoResumo,
   Exercicio as TipoExercicio,
+  SubmissaoResumo,
 } from '../tipos'
 
 export default function Exercicio() {
@@ -82,6 +84,7 @@ export default function Exercicio() {
               <Th num>Grupos</Th>
               <Th num>Agrupadas</Th>
               <Th num>Descrições</Th>
+              {usuario && <Th num>Rótulos públicos</Th>}
             </tr>
           </thead>
           <tbody>
@@ -97,11 +100,67 @@ export default function Exercicio() {
                   {a.n_agrupadas}/{ex.n_submissoes}
                 </Td>
                 <Td num>{a.n_descricoes || '—'}</Td>
+                {usuario && (
+                  <Td num>
+                    {a.n_rotulos_publicos}/{a.n_grupos}
+                  </Td>
+                )}
               </tr>
             ))}
           </tbody>
         </Tabela>
       )}
+
+      {usuario && <CodigosPublicos key={ex.n_submissoes} exercicio={ex} />}
+    </>
+  )
+}
+
+function CodigosPublicos({ exercicio }: { exercicio: TipoExercicio }) {
+  const { dados, erro, carregando, recarregar } = useBusca<SubmissaoResumo[]>(
+    `/exercicios/${exercicio.id}/submissoes`,
+  )
+  const alteracao = useAlteracao()
+  if (!dados) return <Estado erro={erro} carregando={carregando} />
+  if (dados.length === 0) return null
+
+  const caminho = `/exercicios/${exercicio.id}/submissoes`
+  const todos = (publico: boolean) => alteracao.alterar(caminho, { codigo_publico: publico }, recarregar)
+  const publicos = dados.filter((s) => s.codigo_publico).length
+
+  return (
+    <>
+      <div className={cx(cabecalhoSecao, 'mt-6')}>
+        <h2 className="m-0">Códigos públicos</h2>
+        <span className="flex gap-2">
+          <button className={botaoSecundario} disabled={alteracao.salvando} onClick={() => todos(true)}>
+            Mostrar todos
+          </button>
+          <button className={botaoSecundario} disabled={alteracao.salvando} onClick={() => todos(false)}>
+            Esconder todos
+          </button>
+        </span>
+      </div>
+      <p className="my-2 text-secundario">
+        {publicos} de {dados.length} visíveis para quem não está logado
+        {exercicio.publico ? '.' : ' (quando o exercício for público).'} Um código privado
+        some por completo para o público, em todos os agrupamentos deste exercício.
+      </p>
+      {alteracao.erro && <p className={textoErro}>{alteracao.erro}</p>}
+      <div className="my-4 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2">
+        {dados.map((s) => (
+          <MarcaPublico
+            key={s.id}
+            publico={s.codigo_publico}
+            desativado={alteracao.salvando}
+            aoMudar={(publico) =>
+              alteracao.alterar(`/submissoes/${s.id}`, { codigo_publico: publico }, recarregar)
+            }
+          >
+            <span className="font-mono text-texto">{s.identificador}</span>
+          </MarcaPublico>
+        ))}
+      </div>
     </>
   )
 }
@@ -116,7 +175,8 @@ function Visibilidade({ exercicio, aoMudar }: { exercicio: TipoExercicio; aoMuda
       publico &&
       !window.confirm(
         'Qualquer pessoa com o link vai poder ver o enunciado, os códigos dos alunos e os ' +
-          'agrupamentos deste exercício, sem login. Tornar público?',
+          'agrupamentos deste exercício, sem login. Você pode esconder cada código (abaixo) ' +
+          'e cada rótulo (na página do agrupamento). Tornar público?',
       )
     )
       return

@@ -13,6 +13,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
     func,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -61,6 +62,7 @@ class Submissao(Base):
     )
     identificador: Mapped[str] = mapped_column(String(100))
     codigo: Mapped[str] = mapped_column(Text)
+    codigo_publico: Mapped[bool] = mapped_column(default=True, server_default=true())
     metadados: Mapped[dict[str, Any] | None] = mapped_column(JsonB)
 
     exercicio: Mapped[Exercicio] = relationship(back_populates="submissoes")
@@ -104,6 +106,7 @@ class Grupo(Base):
     nome: Mapped[str] = mapped_column(String(200))
     descricao: Mapped[str | None] = mapped_column(Text)
     atende_ao_enunciado: Mapped[bool | None]
+    rotulo_publico: Mapped[bool] = mapped_column(default=True, server_default=true())
     ordem: Mapped[int] = mapped_column(default=0)
 
     agrupamento: Mapped[Agrupamento] = relationship(back_populates="grupos")
